@@ -1,8 +1,9 @@
+import { adminFileSummary } from "@/lib/admin-file";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { api } from "@/lib/api";
-import type { UserProfile } from "@/lib/api-types";
+import type { PublicationFile, UserProfile } from "@/lib/api-types";
 import { parseLocale, themes, type Theme } from "@/lib/i18n";
 import { Shell } from "@/components/strata/shell";
 import { Viewer } from "@/components/strata/viewer";
@@ -19,7 +20,7 @@ const pages: Record<string, React.ReactNode> = {
   library: <Library />,
   viewer: <Viewer />,
   account: profile && <Account initialUser={profile} />,
-  admin: <Admin />,
+  admin: route === "admin" ? <Admin initialFiles={((await api<{files: PublicationFile[]}>("admin/files")).files ?? []).map(adminFileSummary)} initialUsers={(await api<{users: UserProfile[]}>("admin/users")).users ?? []} /> : null,
   publish: profile && <Publication initialUser={profile} />,
 };
 const locale = parseLocale(

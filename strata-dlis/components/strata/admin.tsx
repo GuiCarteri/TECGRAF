@@ -1,7 +1,7 @@
 "use client";
-import { LoadingPanel } from "./controls";
+import { adminFileSummary, type AdminFile } from "@/lib/admin-file";
 import { useI18n } from "@/lib/i18n/provider";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { ShieldCheck, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -26,36 +26,29 @@ import { DlisClient } from "@/lib/dlis/client";
 import { api, post, authenticatedFetch } from "@/lib/api";
 import { Pick } from "./controls";
 import { DeletePublication } from "./delete-publication";
-export function Admin() {
+export function Admin({
+  initialFiles,
+  initialUsers,
+}: {
+  initialFiles: AdminFile[] | null;
+  initialUsers: UserProfile[] | null;
+}) {
   const { translate, message } = useI18n();
-  const [files, setFiles] = useState<PublicationFile[]>([]),
-    [users, setUsers] = useState<UserProfile[]>([]),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(true),
-    [review, setReview] = useState<PublicationFile | null>(null),
+  const [files, setFiles] = useState(initialFiles),
+    [users, setUsers] = useState(initialUsers),
+    [review, setReview] = useState<AdminFile | null>(null),
     [note, setNote] = useState(""),
     [collection, setCollection] = useState(""),
     [checked, setChecked] = useState(false),
     [indexProgress, setIndexProgress] = useState(""),
     [saving, setSaving] = useState(false);
-  const load = () =>
-    Promise.all([
-      api<{ files: PublicationFile[] }>("admin/files"),
-      api<{ users: UserProfile[] }>("admin/users"),
-    ])
-      .then(([f, u]) => {
-        setFiles(f.files);
-        setUsers(u.users);
-      })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  useEffect(() => {
-    load();
-  }, []);
   async function role(id: string, role: string) {
     try {
       await post("admin/users", { id, role });
-      await load();
+      const updated = await api<{ users: UserProfile[] }>("admin/users", {
+        signal: AbortSignal.timeout(30000),
+      });
+      setUsers(updated.users);
       toast.success(translate("Permissão atualizada."));
     } catch (error) {
       const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
@@ -79,10 +72,18 @@ export function Admin() {
         new File([await response.blob()], review.original_name),
       );
       await post(path + "/reindex", { metadata });
-      setReview((current) =>
-        current?.id === review.id ? { ...current, metadata } : current,
+      const companies = metadata.logicalFiles.map(
+        (lf) => lf.origin?.company ?? "",
       );
-      await load();
+      setReview((current) =>
+        current?.id === review.id ? { ...current, companies } : current,
+      );
+      setFiles(
+        (previous) =>
+          previous?.map((file) =>
+            file.id === review.id ? { ...file, companies } : file,
+          ) ?? null,
+      );
       toast.success(translate("Índice atualizado."));
     } catch (error) {
       toast.error(
@@ -105,7 +106,10 @@ export function Admin() {
         collection,
         reviewed: checked,
       });
-      await load();
+      const updated = await api<{ files: PublicationFile[] }>("admin/files", {
+        signal: AbortSignal.timeout(30000),
+      });
+      setFiles(updated.files.map(adminFileSummary));
       setReview(null);
       toast.success(translate("Revisão registrada."));
     } catch (error) {
@@ -115,6 +119,12 @@ export function Admin() {
       setSaving(false);
     }
   }
+  const loadError = (
+    <p role="alert">
+      {message("UNKNOWN_ERROR")}{" "}
+      <a href="/admin">{translate("Tentar novamente")}</a>
+    </p>
+  );
   return (
     <div className="standard-page">
       <div className="page-heading">
@@ -132,100 +142,102 @@ export function Admin() {
         </div>
         <ShieldCheck size={33} color="#557f8d" />
       </div>
-      {error ? (
-        <div className="notice error">{message(error)}</div>
-      ) : loading ? (
-        <LoadingPanel label={translate("Carregando…")} />
-      ) : (
-        <Tabs defaultValue="files">
-          <TabsList>
-            <TabsTrigger value="files">
-              {translate("Arquivos ·")}
-              {files.length}
-            </TabsTrigger>
-            <TabsTrigger value="users">
-              {translate("Usuários ·")}
-              {users.length}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="files">
-            <div className="panel">
-              {!files.length ? (
-                <p className="status-label">
-                  {translate("Nenhuma publicação aguardando revisão.")}
-                </p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      {[
-                        translate("Arquivo / Poço"),
-                        translate("Coleção"),
-                        translate("Empresa confirmada"),
-                        translate("Status"),
-                        translate("Publicador"),
-                        "",
-                      ].map((h) => (
-                        <TableHead key={h}>{h}</TableHead>
-                      ))}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {files.map((f) => (
-                      <TableRow key={f.id}>
-                        <TableCell>
-                          {f.well || translate("Não informado")}
-                          <br />
-                          <small>{f.original_name}</small>
-                        </TableCell>
-                        <TableCell>{f.collection}</TableCell>
-                        <TableCell>{f.company}</TableCell>
-                        <TableCell>
-                          <span className="badge">
-                            {
-                              {
-                                pending: translate("Pendente"),
-                                review: translate("Revisão necessária"),
-                                validated: translate("Validado"),
-                                archived: translate("Arquivado"),
-                                deleting: translate("Exclusão pendente"),
-                              }[f.status]
-                            }
-                          </span>
-                        </TableCell>
-                        <TableCell>{f.publisher}</TableCell>
-                        <TableCell>
-                          <button
-                            className="button compact"
-                            disabled={f.status === "deleting"}
-                            onClick={() => {
-                              setReview(f);
-                              setCollection(f.collection);
-                              setNote(f.review_note || "");
-                              setChecked(false);
-                            }}
-                          >
-                            {translate("Revisar")}
-                          </button>
-                          <DeletePublication
-                            id={f.id}
-                            name={f.original_name}
-                            onDeleted={(id) =>
-                              setFiles((current) =>
-                                current.filter((file) => file.id !== id),
-                              )
-                            }
-                          />
-                        </TableCell>
-                      </TableRow>
+      <Tabs defaultValue="files">
+        <TabsList>
+          <TabsTrigger value="files">
+            {translate("Arquivos ·")}
+            {files?.length ?? "—"}
+          </TabsTrigger>
+          <TabsTrigger value="users">
+            {translate("Usuários ·")}
+            {users?.length ?? "—"}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="files">
+          <div className="panel">
+            {files === null ? (
+              loadError
+            ) : !files.length ? (
+              <p className="status-label">
+                {translate("Nenhuma publicação aguardando revisão.")}
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {[
+                      translate("Arquivo / Poço"),
+                      translate("Coleção"),
+                      translate("Empresa confirmada"),
+                      translate("Status"),
+                      translate("Publicador"),
+                      "",
+                    ].map((h) => (
+                      <TableHead key={h}>{h}</TableHead>
                     ))}
-                  </TableBody>
-                </Table>
-              )}
-            </div>
-          </TabsContent>
-          <TabsContent value="users">
-            <div className="panel">
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {files.map((f) => (
+                    <TableRow key={f.id}>
+                      <TableCell>
+                        {f.well || translate("Não informado")}
+                        <br />
+                        <small>{f.original_name}</small>
+                      </TableCell>
+                      <TableCell>{f.collection}</TableCell>
+                      <TableCell>{f.company}</TableCell>
+                      <TableCell>
+                        <span className="badge">
+                          {
+                            {
+                              pending: translate("Pendente"),
+                              review: translate("Revisão necessária"),
+                              validated: translate("Validado"),
+                              archived: translate("Arquivado"),
+                              deleting: translate("Exclusão pendente"),
+                            }[f.status]
+                          }
+                        </span>
+                      </TableCell>
+                      <TableCell>{f.publisher}</TableCell>
+                      <TableCell>
+                        <button
+                          className="button compact"
+                          disabled={f.status === "deleting"}
+                          onClick={() => {
+                            setReview(f);
+                            setCollection(f.collection);
+                            setNote(f.review_note || "");
+                            setChecked(false);
+                          }}
+                        >
+                          {translate("Revisar")}
+                        </button>
+                        <DeletePublication
+                          id={f.id}
+                          name={f.original_name}
+                          onDeleted={(id) =>
+                            setFiles(
+                              (current) =>
+                                current?.filter((file) => file.id !== id) ??
+                                null,
+                            )
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        </TabsContent>
+        <TabsContent value="users">
+          <div className="panel">
+            {users === null ? (
+              loadError
+            ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -261,10 +273,10 @@ export function Admin() {
                   ))}
                 </TableBody>
               </Table>
-            </div>
-          </TabsContent>
-        </Tabs>
-      )}
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
       <Dialog
         open={!!review}
         onOpenChange={(o) => {
@@ -286,11 +298,8 @@ export function Admin() {
                 <div>
                   <dt>{translate("Empresas nos metadados")}</dt>
                   <dd>
-                    {(review.metadata?.logicalFiles || [])
-                      .map(
-                        (lf) =>
-                          lf.origin?.company || translate("Não informada"),
-                      )
+                    {review.companies
+                      .map((company) => company || translate("Não informada"))
                       .join(" / ")}
                   </dd>
                 </div>

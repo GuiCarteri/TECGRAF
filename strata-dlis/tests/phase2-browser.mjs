@@ -324,6 +324,12 @@ try {
     (await api("uploads/" + saved.id + "/complete", {})).status(),
     200,
   );
+  const initialAdmin = await ctx.request.get(base + "/admin");
+  assert.equal(initialAdmin.status(), 200);
+  const html = await initialAdmin.text();
+  assert.match(html, /<td[^>]*>Poço sintético Horizonte/);
+  assert.match(html, /class="user-link"/);
+  console.log("PASS fila de revisão e sessão administrativa no HTML inicial.");
   await page.goto(base + "/admin");
   await page.getByRole("button", { name: "Revisar", exact: true }).click();
   const dialog = page.getByRole("dialog");

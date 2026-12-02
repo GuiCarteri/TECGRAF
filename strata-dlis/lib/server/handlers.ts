@@ -1,4 +1,4 @@
-import type { UserProfile } from "../api-types";
+import type { PublicationFile, UserProfile } from "../api-types";
 import { z } from "zod";
 import { readWellAssessment } from "../model/well-assessment";
 import { modelHandler } from "./model-handlers";
@@ -90,11 +90,19 @@ const uploadMetadata = z.looseObject({
   ),
 });
 
-const parseFile = (f: FileJsonColumns) => ({
+const parseFile = <T extends FileJsonColumns>(f: T) => ({
   ...f,
   types: JSON.parse(f.types || "[]"),
   metadata: f.metadata ? JSON.parse(f.metadata) : undefined,
 });
+export async function listAdminFiles() {
+  type Row = Omit<PublicationFile, "types" | "metadata"> & FileJsonColumns;
+  const { results } = await query("SELECT * FROM files ORDER BY created_at DESC LIMIT 500").all<Row>();
+  return results.map(parseFile);
+}
+export async function listAdminUsers() {
+  return (await query("SELECT * FROM users ORDER BY created_at DESC LIMIT 500").all<UserProfile>()).results;
+}
 async function body(req: Request, limit = 5_000_000) {
   const text = await req.text();
   if (text.length > limit)
@@ -588,11 +596,7 @@ export async function handle(request: Request, path: string[]) {
       if (id === "users") {
         if (request.method === "GET")
           return json({
-            users: (
-              await query(
-                "SELECT * FROM users ORDER BY created_at DESC LIMIT 500",
-              ).all()
-            ).results,
+            users: await listAdminUsers(),
           });
         if (request.method !== "POST")
           throw new HttpError("Método não permitido.", 405);
@@ -605,11 +609,7 @@ export async function handle(request: Request, path: string[]) {
       if (id === "files") {
         if (request.method === "GET")
           return json({
-            files: (
-              await query(
-                "SELECT * FROM files ORDER BY created_at DESC LIMIT 500",
-              ).all<FileJsonColumns>()
-            ).results.map(parseFile),
+            files: await listAdminFiles(),
           });
         if (request.method !== "POST")
           throw new HttpError("Método não permitido.", 405);
