@@ -75,6 +75,9 @@ import { Pick } from "./controls";
 import { validateRegions, type Region } from "@/lib/dlis/regions";
 import { TrackCanvas } from "./track-canvas";
 import { TrackTools } from "./track-tools";
+import { DraftEditor } from "./draft-editor";
+import { LocalGallery } from "./local-gallery";
+import { defaultDisplay, type DraftDocument } from "@/lib/draft-document";
 import { ProfileWorkspace } from "./profile-workspace";
 import {
   curveFamily,
@@ -107,7 +110,16 @@ function depthNames(frame: FrameMetadata) {
   );
 }
 
-export function Viewer({ file: remoteId }: { file?: string }) {
+export function Viewer({
+  file: remoteId,
+  owner,
+}: {
+  file?: string;
+  owner?: string;
+}) {
+  const galleryFiles = useRef(new WeakSet<File>());
+  const [display, setDisplay] = useState(defaultDisplay),
+    [restored, setRestored] = useState(0);
   const { translate, message, locale, number } = useI18n();
   const [profileOpen, setProfileOpen] = useState<boolean | null>(null);
   const none = { value: "", label: translate("Nenhum canal selecionado") };
@@ -329,6 +341,7 @@ export function Viewer({ file: remoteId }: { file?: string }) {
     setDirty(false);
     setMeta(null);
     setFile(f);
+    setDisplay(defaultDisplay);
     setExtra([]);
     setProfileOpen(null);
     try {
@@ -396,7 +409,7 @@ export function Viewer({ file: remoteId }: { file?: string }) {
           badMin: "",
         });
 
-      if (syncEnabled)
+      if (syncEnabled && !galleryFiles.current.has(f))
         post("history", { hash: m.hash, fileName: f.name, fileId }).catch((e) =>
           toast.error(message(e.message)),
         );
@@ -606,6 +619,70 @@ export function Viewer({ file: remoteId }: { file?: string }) {
   );
   return (
     <div className={"viewer-page" + (profileOpen ? " showing-profile" : "")}>
+      {owner && (
+        <LocalGallery
+          owner={owner}
+          onOpen={(f) => {
+            galleryFiles.current.add(f);
+            setSyncEnabled(false);
+            requestFile(f);
+          }}
+        />
+      )}
+      {owner && file && meta && !busy && (
+        <details className="panel">
+          <summary>{translate("Meus rascunhos")}</summary>
+          <DraftEditor
+            key={meta.hash}
+            owner={owner}
+            snapshot={{
+              format: 1,
+              hash: meta.hash,
+              fileName: file.name,
+              title: "",
+              notes: "",
+              choices,
+              depths: Object.fromEntries(
+                Object.entries(tracks).map(([k, v]) => [k, v.depthName]),
+              ),
+              extra,
+              zoom: [from, to],
+              agc,
+              profile: !!profileOpen,
+              points,
+              regions,
+              calibration,
+              display,
+            }}
+            onRestore={async (doc: DraftDocument) => {
+              const validRegions = validateRegions(doc.regions, meta.hash);
+              setAgc(doc.agc);
+              setPoints(doc.points as LogPoint[]);
+              setRegions(validRegions);
+              setExtra(doc.extra);
+              setCalibration(doc.calibration);
+              setDisplay(doc.display);
+              setRestored((n) => n + 1);
+              setProfileOpen(doc.profile);
+              for (const k of new Set([
+                ...Object.keys(choices),
+                ...Object.keys(doc.choices),
+              ]))
+                await setTrack(k, doc.choices[k] || "", meta, doc.depths[k]);
+              if (doc.zoom)
+                setZoomWindow({
+                  selection: JSON.stringify(
+                    Object.keys(doc.choices)
+                      .filter((k) => doc.choices[k] && doc.depths[k])
+                      .map((k) => [doc.choices[k], doc.depths[k]]),
+                  ),
+                  from: doc.zoom[0],
+                  to: doc.zoom[1],
+                });
+            }}
+          />
+        </details>
+      )}
       <div className="viewer-heading">
         <div>
           <LibraryLink className="breadcrumb" preserveUnsaved={dirty}>
@@ -772,7 +849,9 @@ export function Viewer({ file: remoteId }: { file?: string }) {
               <div hidden={!profileOpen}>
                 <ProfileWorkspace
                   active={profileOpen}
-                  key={meta.hash}
+                  key={meta.hash + restored}
+                  display={display}
+                  onDisplay={setDisplay}
                   metadata={meta}
                   filename={file?.name || "DLIS"}
                   tracks={tracks}

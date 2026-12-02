@@ -437,6 +437,23 @@ try {
     assert.match(html,new RegExp('<html[^>]*data-theme="'+theme+'"'));
   }
   console.log("PASS Preferências por conta no SSR, atualização parcial e isolamento entre duas identidades.");
+  const draftId=randomUUID(), draftRoute="drafts/"+draftId, owner="supabase:reader";
+  const document={format:1,fileName:"synthetic.dlis",hash:"a".repeat(64),title:"Test",notes:"",choices:{},depths:{},extra:[],zoom:null,agc:false,profile:false,points:[],regions:[],calibration:{source:"",reference:"",goodMax:"",badMin:""},display:{accessible:false,cross:true,scales:{},zoom:null,marks:[]}};
+  const draftBody={owner,base:0,mutation:randomUUID(),published:false,document};
+  const share="shared-drafts/"+draftId+"?author="+encodeURIComponent(owner);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"reader")).status,200);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"reader")).status,200);
+  assert.equal((await call(draftRoute,"GET",undefined,"other")).status,404);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"other")).status,403);
+  assert.equal((await call(draftRoute,"GET")).status,401);
+  assert.equal((await call(share)).status,404);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,mutation:randomUUID()},"reader")).status,409);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,base:1,published:true,mutation:randomUUID()},"reader")).status,200);
+  assert.equal((await call(share)).status,200);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,base:2,mutation:randomUUID()},"reader")).status,200);
+  assert.equal((await call(share)).status,404);
+  assert.equal((await call(draftRoute,"GET",undefined,"reader")).data.versions.length,3);
+  console.log("Draft owner isolation, idempotency, history, publishing and revocation passed.");
   await testDataModel({ call, db, storage });
   const oldAccess = jars.get("reader").get("strata_access");
   tokens.delete(oldAccess);

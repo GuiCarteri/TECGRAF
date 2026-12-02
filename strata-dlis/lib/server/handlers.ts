@@ -1,3 +1,4 @@
+import { drafts } from "./drafts";
 import type { PublicationFile, UserProfile } from "../api-types";
 import { z } from "zod";
 import { readWellAssessment } from "../model/well-assessment";
@@ -131,6 +132,7 @@ export async function handle(request: Request, path: string[]) {
     const [route, id, action] = path,
       url = new URL(request.url);
     if (route === "auth") return authHandler(request, id);
+    if (route === "drafts" || route === "shared-drafts") return json(await drafts(request,path,body));
     const model = await modelHandler(request, path);
     if (model !== undefined) return json(model);
     if (route === "me" && request.method === "GET") {

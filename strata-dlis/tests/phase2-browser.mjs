@@ -265,6 +265,29 @@ try {
     wellName: expectedWell,
     catalogDetails: true,
   });
+  const viewerTab=await ctx.newPage();
+  await viewerTab.goto(base+"/viewer");
+  await viewerTab.locator("summary").filter({hasText:"Galeria da pasta local"}).click();
+  const gallery=viewerTab.locator("details").filter({has:viewerTab.getByText("Galeria da pasta local",{exact:true})}).first();
+  const writes=[];
+  viewerTab.on("request",r=>{if(["POST","PUT"].includes(r.method())&&r.url().includes("/api/"))writes.push(r.url());});
+  await gallery.locator('input[type=file]').setInputFiles({name:"local-only.dlis",mimeType:"application/octet-stream",buffer:bytes});
+  await gallery.locator(".curve-thumbnail").waitFor();
+  await gallery.getByRole("button",{name:"Abrir visualizador"}).click();
+  await viewerTab.locator("summary").filter({hasText:"Meus rascunhos"}).click();
+  assert.deepEqual(writes,[]);
+  await viewerTab.getByRole("button",{name:"Novo rascunho"}).click();
+  await viewerTab.getByLabel("Título",{exact:true}).fill("Offline QA");
+  await viewerTab.getByText("Privado ·",{exact:false}).waitFor();
+  await ctx.setOffline(true);
+  await viewerTab.getByLabel("Anotações",{exact:true}).fill("Nota offline");
+  await viewerTab.getByText("Salvo neste navegador ·",{exact:false}).waitFor();
+  await ctx.setOffline(false);
+  await viewerTab.getByText("Privado ·",{exact:false}).waitFor();
+  const synced=await (await ctx.request.get(base+"/api/drafts")).json();
+  assert.ok(synced.drafts.some(d=>d.document.notes==="Nota offline"));
+  await viewerTab.close();
+  console.log("PASS galeria local sem envio, abertura no visualizador, rascunho offline e sincronização.");
   await page.locator("input[type=file]").setInputFiles([
     {
       name: "incompleto.dlis",

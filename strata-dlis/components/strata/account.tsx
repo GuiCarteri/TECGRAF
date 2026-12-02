@@ -1,4 +1,5 @@
 "use client";
+import { DraftEditor } from "./draft-editor";
 import { LoadingPanel } from "./controls";
 import { useI18n } from "@/lib/i18n/provider";
 import { useState, useEffect } from "react";
@@ -133,6 +134,9 @@ export function Account({ initialUser }: { initialUser: UserProfile }) {
         <section>
           <Tabs defaultValue="analyses">
             <TabsList className="account-tabs">
+              <TabsTrigger value="drafts">
+                {translate("Meus rascunhos")}
+              </TabsTrigger>
               <TabsTrigger value="analyses">
                 <Bookmark size={15} />
                 {translate("Análises")}
@@ -150,6 +154,9 @@ export function Account({ initialUser }: { initialUser: UserProfile }) {
                 {translate("Exportações")}
               </TabsTrigger>
             </TabsList>
+            <TabsContent value="drafts">
+              <DraftEditor owner={initialUser.id} />
+            </TabsContent>
             <TabsContent value="analyses">
               <div className="panel">
                 <h2>{translate("Análises salvas")}</h2>

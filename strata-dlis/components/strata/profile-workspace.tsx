@@ -339,6 +339,10 @@ function Minimap({
     </label>
   );
 }
+type DisplayProps = {
+  display?: import("@/lib/draft-document").DisplaySettings;
+  onDisplay?: (value: import("@/lib/draft-document").DisplaySettings) => void;
+};
 export function ProfileWorkspace({
   active,
   filename,
@@ -346,7 +350,9 @@ export function ProfileWorkspace({
   tracks,
   initial,
   agc,
-}: {
+  display,
+  onDisplay,
+}: DisplayProps & {
   active: boolean;
   filename: string;
   metadata: DlisMetadata;
@@ -389,6 +395,8 @@ export function ProfileWorkspace({
       <ProfileControls
         active={active}
         key={key}
+        display={display}
+        onDisplay={onDisplay}
         name={group.name}
         tracks={group.tracks}
         initial={initial}
@@ -403,7 +411,9 @@ function ProfileControls({
   tracks,
   initial,
   agc,
-}: {
+  display,
+  onDisplay,
+}: DisplayProps & {
   active: boolean;
   name: string;
   tracks: Record<string, Track>;
@@ -415,12 +425,14 @@ function ProfileControls({
   const primary = useMemo(() => Object.values(tracks), [tracks]);
   const [second, setSecond] = useState<LoadedWell | null>(null),
     [compare, setCompare] = useState(false),
-    [accessible, setAccessible] = useState(false),
-    [cross, setCross] = useState(true);
-  const [scales, setScales] = useState<Record<string, Scale>>({}),
+    [accessible, setAccessible] = useState(display?.accessible ?? false),
+    [cross, setCross] = useState(display?.cross ?? true);
+  const [scales, setScales] = useState<Record<string, Scale>>(
+      display?.scales ?? {},
+    ),
     [cursor, setCursor] = useState<number | null>(null);
   const [targetDepth, setTargetDepth] = useState("");
-  const [marks, setMarks] = useState<Mark[]>([]),
+  const [marks, setMarks] = useState<Mark[]>(display?.marks ?? []),
     [showMarks, setShowMarks] = useState(false),
     [rock, setRock] = useState(""),
     [markName, setMarkName] = useState("");
@@ -431,8 +443,11 @@ function ProfileControls({
     [playing, setPlaying] = useState(false),
     [exporting, setExporting] = useState(false);
   const [chosen, setChosen] = useState<WindowRange | null>(
-    initial[1] > initial[0] ? initial : null,
+    display?.zoom ?? (initial[1] > initial[0] ? initial : null),
   );
+  useEffect(() => {
+    onDisplay?.({ accessible, cross, scales, marks, zoom: chosen });
+  }, [onDisplay, accessible, cross, scales, marks, chosen]);
   const columns = useMemo(
     () => [
       {
