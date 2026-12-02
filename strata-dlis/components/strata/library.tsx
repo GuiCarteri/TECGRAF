@@ -17,6 +17,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api, formatBytes } from "@/lib/api";
+import {Landing} from "./landing";
 import { Thumbnail } from "./thumbnail";
 import {
   emptyTechnicalFilters,
@@ -33,7 +34,7 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from "@/components/ui/empty";
-export function Library() {
+export function Library({landing=false}:{landing?:boolean}={}) {
   const { translate, message, locale, number, date } = useI18n();
   function depthInterval(label: string | null) {
     const match = label?.match(/^(-?\d+\.\d+)–(-?\d+\.\d+) m$/);
@@ -131,7 +132,8 @@ export function Library() {
   };
   return (
     <div className="library-page">
-      <div className="page-heading">
+      {landing&&<Landing files={files} ready={!loading&&!error}/>}
+      <div className="page-heading" id="catalog">
         <div>
           <div className="eyebrow">{translate("EXPLORAR DADOS")}</div>
           <h1>

@@ -29,17 +29,18 @@ export function LibraryLink({
   className: string;
   preserveUnsaved?: boolean;
 }) {
+  const destination=className==="brand"?"/":"/#catalog";
   return (
     <Link
       aria-current={className === "active" ? "page" : undefined}
-      href="/"
+      href={destination}
       prefetch={false}
       className={className}
       onNavigate={
         preserveUnsaved
           ? (event) => {
               event.preventDefault();
-              window.location.assign(new URL("/", window.location.origin));
+              window.location.assign(new URL(destination, window.location.origin));
             }
           : undefined
       }

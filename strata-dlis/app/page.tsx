@@ -3,7 +3,7 @@ import { Library } from "@/components/strata/library";
 export default function Home() {
   return (
     <Shell active="library">
-      <Library />
+      <Library landing />
     </Shell>
   );
 }

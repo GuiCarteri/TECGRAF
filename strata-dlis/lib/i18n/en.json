@@ -622,5 +622,17 @@
   "Galeria da pasta local": "Local folder gallery",
   "Arraste uma pasta ou arquivos DLIS. A leitura acontece neste navegador.": "Drop a folder or DLIS files. Files are read in this browser.",
   "Escolher pasta": "Choose folder",
-  "Atualizar pasta": "Refresh folder"
+  "Atualizar pasta": "Refresh folder",
+  "Perfil sintético interativo": "Interactive synthetic log",
+  "Ampliar": "Zoom in",
+  "Reduzir": "Zoom out",
+  "Por dentro do poço.": "Inside the well.",
+  "Explore cada curva, da primeira amostra à interpretação.": "Explore each curve, from the first sample to interpretation.",
+  "Catálogo": "Catalog",
+  "Encontre poços, ferramentas e curvas nos arquivos publicados.": "Find wells, tools and curves in published files.",
+  "Compare as respostas das curvas na mesma profundidade.": "Compare curve responses at the same depth.",
+  "Guarde interpretações e retome a leitura pela versão salva.": "Save interpretations and resume from a saved version.",
+  "Explore arquivos no navegador, direto da sua pasta.": "Explore files in your browser, directly from your folder.",
+  "Curvas catalogadas": "Cataloged curves",
+  "Metros perfilados por arquivo": "Logged meters across files"
 }

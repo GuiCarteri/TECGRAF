@@ -622,5 +622,17 @@
   "Galeria da pasta local": "本地文件夹图库",
   "Arraste uma pasta ou arquivos DLIS. A leitura acontece neste navegador.": "拖入文件夹或 DLIS 文件。在此浏览器内读取。",
   "Escolher pasta": "选择文件夹",
-  "Atualizar pasta": "刷新文件夹"
+  "Atualizar pasta": "刷新文件夹",
+  "Perfil sintético interativo": "交互式合成测井曲线",
+  "Ampliar": "放大",
+  "Reduzir": "缩小",
+  "Por dentro do poço.": "井下剖面",
+  "Explore cada curva, da primeira amostra à interpretação.": "从首个样本到解释，逐一探索每条曲线。",
+  "Catálogo": "目录",
+  "Encontre poços, ferramentas e curvas nos arquivos publicados.": "在已发布的文件中查找井、工具和曲线。",
+  "Compare as respostas das curvas na mesma profundidade.": "比较同一深度的曲线响应。",
+  "Guarde interpretações e retome a leitura pela versão salva.": "保存解释，并从已保存的版本继续。",
+  "Explore arquivos no navegador, direto da sua pasta.": "直接在浏览器中查看文件夹中的文件。",
+  "Curvas catalogadas": "收录曲线",
+  "Metros perfilados por arquivo": "各文件测井米数合计"
 }
