@@ -1,5 +1,6 @@
 "use client";
 import { adminFileSummary, type AdminFile } from "@/lib/admin-file";
+import { useHydrated } from "./use-hydrated";
 import { useI18n } from "@/lib/i18n/provider";
 import { useState } from "react";
 import { ShieldCheck, ArrowUpRight } from "lucide-react";
@@ -33,6 +34,7 @@ export function Admin({
   initialFiles: AdminFile[] | null;
   initialUsers: UserProfile[] | null;
 }) {
+  const hydrated = useHydrated();
   const { translate, message } = useI18n();
   const [files, setFiles] = useState(initialFiles),
     [users, setUsers] = useState(initialUsers),
@@ -142,141 +144,147 @@ export function Admin({
         </div>
         <ShieldCheck size={33} color="#557f8d" />
       </div>
-      <Tabs defaultValue="files">
-        <TabsList>
-          <TabsTrigger value="files">
-            {translate("Arquivos ·")}
-            {files?.length ?? "—"}
-          </TabsTrigger>
-          <TabsTrigger value="users">
-            {translate("Usuários ·")}
-            {users?.length ?? "—"}
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="files">
-          <div className="panel">
-            {files === null ? (
-              loadError
-            ) : !files.length ? (
-              <p className="status-label">
-                {translate("Nenhuma publicação aguardando revisão.")}
-              </p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {[
-                      translate("Arquivo / Poço"),
-                      translate("Coleção"),
-                      translate("Empresa confirmada"),
-                      translate("Status"),
-                      translate("Publicador"),
-                      "",
-                    ].map((h) => (
-                      <TableHead key={h}>{h}</TableHead>
+      <fieldset
+        disabled={!hydrated}
+        aria-label={translate("Administração")}
+        className="min-w-0 border-0 p-0 m-0"
+      >
+        <Tabs defaultValue="files">
+          <TabsList>
+            <TabsTrigger value="files">
+              {translate("Arquivos ·")}
+              {files?.length ?? "—"}
+            </TabsTrigger>
+            <TabsTrigger value="users">
+              {translate("Usuários ·")}
+              {users?.length ?? "—"}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="files">
+            <div className="panel">
+              {files === null ? (
+                loadError
+              ) : !files.length ? (
+                <p className="status-label">
+                  {translate("Nenhuma publicação aguardando revisão.")}
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      {[
+                        translate("Arquivo / Poço"),
+                        translate("Coleção"),
+                        translate("Empresa confirmada"),
+                        translate("Status"),
+                        translate("Publicador"),
+                        "",
+                      ].map((h) => (
+                        <TableHead key={h}>{h}</TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {files.map((f) => (
+                      <TableRow key={f.id}>
+                        <TableCell>
+                          {f.well || translate("Não informado")}
+                          <br />
+                          <small>{f.original_name}</small>
+                        </TableCell>
+                        <TableCell>{f.collection}</TableCell>
+                        <TableCell>{f.company}</TableCell>
+                        <TableCell>
+                          <span className="badge">
+                            {
+                              {
+                                pending: translate("Pendente"),
+                                review: translate("Revisão necessária"),
+                                validated: translate("Validado"),
+                                archived: translate("Arquivado"),
+                                deleting: translate("Exclusão pendente"),
+                              }[f.status]
+                            }
+                          </span>
+                        </TableCell>
+                        <TableCell>{f.publisher}</TableCell>
+                        <TableCell>
+                          <button
+                            className="button compact"
+                            disabled={f.status === "deleting"}
+                            onClick={() => {
+                              setReview(f);
+                              setCollection(f.collection);
+                              setNote(f.review_note || "");
+                              setChecked(false);
+                            }}
+                          >
+                            {translate("Revisar")}
+                          </button>
+                          <DeletePublication
+                            id={f.id}
+                            name={f.original_name}
+                            onDeleted={(id) =>
+                              setFiles(
+                                (current) =>
+                                  current?.filter((file) => file.id !== id) ??
+                                  null,
+                              )
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {files.map((f) => (
-                    <TableRow key={f.id}>
-                      <TableCell>
-                        {f.well || translate("Não informado")}
-                        <br />
-                        <small>{f.original_name}</small>
-                      </TableCell>
-                      <TableCell>{f.collection}</TableCell>
-                      <TableCell>{f.company}</TableCell>
-                      <TableCell>
-                        <span className="badge">
-                          {
-                            {
-                              pending: translate("Pendente"),
-                              review: translate("Revisão necessária"),
-                              validated: translate("Validado"),
-                              archived: translate("Arquivado"),
-                              deleting: translate("Exclusão pendente"),
-                            }[f.status]
-                          }
-                        </span>
-                      </TableCell>
-                      <TableCell>{f.publisher}</TableCell>
-                      <TableCell>
-                        <button
-                          className="button compact"
-                          disabled={f.status === "deleting"}
-                          onClick={() => {
-                            setReview(f);
-                            setCollection(f.collection);
-                            setNote(f.review_note || "");
-                            setChecked(false);
-                          }}
-                        >
-                          {translate("Revisar")}
-                        </button>
-                        <DeletePublication
-                          id={f.id}
-                          name={f.original_name}
-                          onDeleted={(id) =>
-                            setFiles(
-                              (current) =>
-                                current?.filter((file) => file.id !== id) ??
-                                null,
-                            )
-                          }
-                        />
-                      </TableCell>
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          </TabsContent>
+          <TabsContent value="users">
+            <div className="panel">
+              {users === null ? (
+                loadError
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{translate("Nome")}</TableHead>
+                      <TableHead>{translate("E-mail")}</TableHead>
+                      <TableHead>{translate("Papel")}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-        </TabsContent>
-        <TabsContent value="users">
-          <div className="panel">
-            {users === null ? (
-              loadError
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{translate("Nome")}</TableHead>
-                    <TableHead>{translate("E-mail")}</TableHead>
-                    <TableHead>{translate("Papel")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {users.map((u) => (
-                    <TableRow key={u.id}>
-                      <TableCell>{u.name}</TableCell>
-                      <TableCell>{u.email}</TableCell>
-                      <TableCell>
-                        <Pick
-                          label={translate("Permissão de ") + u.name}
-                          value={u.role}
-                          onChange={(v) => role(u.id, v)}
-                          options={[
-                            { value: "user", label: translate("Usuário") },
-                            {
-                              value: "publisher",
-                              label: translate("Publicador"),
-                            },
-                            {
-                              value: "admin",
-                              label: translate("Administrador"),
-                            },
-                          ]}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-        </TabsContent>
-      </Tabs>
+                  </TableHeader>
+                  <TableBody>
+                    {users.map((u) => (
+                      <TableRow key={u.id}>
+                        <TableCell>{u.name}</TableCell>
+                        <TableCell>{u.email}</TableCell>
+                        <TableCell>
+                          <Pick
+                            label={translate("Permissão de ") + u.name}
+                            value={u.role}
+                            onChange={(v) => role(u.id, v)}
+                            options={[
+                              { value: "user", label: translate("Usuário") },
+                              {
+                                value: "publisher",
+                                label: translate("Publicador"),
+                              },
+                              {
+                                value: "admin",
+                                label: translate("Administrador"),
+                              },
+                            ]}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
+      </fieldset>
       <Dialog
         open={!!review}
         onOpenChange={(o) => {
