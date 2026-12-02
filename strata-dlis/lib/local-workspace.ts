@@ -92,6 +92,37 @@ export async function syncDrafts(owner: string) {
       signal: AbortSignal.timeout(12000),
     });
     for (const entry of await listLocal(owner)) {
+      const pending = entry.versions.filter((v) => v.pending);
+      const serverHead = remote.drafts.find((row) => row.id === entry.id);
+      if (
+        serverHead &&
+        pending.length &&
+        serverHead.revision >= pending[0].revision
+      ) {
+        const server = await api<{ versions: Revision[] }>(
+          "drafts/" + entry.id,
+        );
+        const unsent = pending.filter(
+          (v) => !server.versions.some((r) => r.mutation === v.mutation),
+        );
+        if (unsent.length && serverHead.revision >= unsent[0].revision) {
+          const id = crypto.randomUUID();
+          const versions = unsent.map((v, i) => ({
+            ...v,
+            id,
+            revision: i + 1,
+            published: false,
+            pending: true,
+          }));
+          await putLocal(key(owner, id), { id, versions });
+          await putLocal(key(owner, entry.id), {
+            id: entry.id,
+            versions: server.versions.reverse(),
+          });
+          entry.id = id;
+          entry.versions = versions;
+        }
+      }
       for (const v of entry.versions.filter((v) => v.pending)) {
         await api("drafts/" + v.id, {
           method: "PUT",

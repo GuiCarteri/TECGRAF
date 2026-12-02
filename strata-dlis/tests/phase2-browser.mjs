@@ -1,3 +1,4 @@
+import {testLanding} from "./landing-browser.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify, stripVTControlCharacters } from "node:util";
@@ -451,6 +452,7 @@ try {
   const limit = await api("auth/recover", { email: "rate@example.test" });
   assert.equal(limit.status(), 429);
   assert.ok(Number(limit.headers()["retry-after"]) > 0);
+  await testLanding(library,base,env.PHASE7_EVIDENCE);
   assert.deepEqual(crashes, []);
   console.log(
     "PASS Worker DLIS, erro isolado por arquivo, R2/D1, duplicado 409, revisão, miniatura de amostras, atualização automática para visitante, cinco filtros e limite 429.",

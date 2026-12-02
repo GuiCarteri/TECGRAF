@@ -32,3 +32,15 @@ O catálogo e o guia abrem como visitante. Em desenvolvimento, com as duas vari�
 - [Modelo de dados](strata-dlis/docs/DATA_MODEL.md) e [indicadores de qualidade](strata-dlis/docs/DATA_QUALITY.md)
 - [Paletas e marcações](strata-dlis/docs/MARCACOES.md) e [motor científico opcional](strata-dlis/science/README.md)
 - [Histórico de validação](strata-dlis/docs/VALIDACAO.md) e [infraestrutura institucional](strata-dlis/docs/SEGURANCA.md)
+
+## Ver as atualizações no Codespaces
+
+1. No terminal, confira a branch com `git status -sb`. Na branch `feat/redesign-dlis`, atualize com `git pull --ff-only`.
+2. Rode `npm run dev` na raiz. Se a porta já estiver ocupada pelo STRATA, use a instância aberta ou encerre o terminal antigo com Ctrl+C antes de reiniciar.
+3. Na aba **Ports**, abra no navegador a porta indicada pelo Vite. Use o mesmo endereço durante o login e o envio. Na página inicial, arraste o perfil sintético ou use o controle de profundidade. **Biblioteca pública** leva ao catálogo.
+
+**Arquivos e rascunhos.** Para explorar um DLIS na sua máquina, entre na conta e abra **Visualizador → Galeria da pasta local**. Escolha uma pasta ou arraste arquivos. Depois de abrir o perfil, expanda **Meus rascunhos** e clique em **Novo rascunho**. As versões ficam disponíveis em **Minha conta → Meus rascunhos**. Para restaurar uma versão no visualizador, abra o DLIS original. A edição offline funciona com o visualizador aberto. A sincronização envia o documento de análise quando a conexão volta.
+
+**Publicação.** Em **Publicar DLIS**, selecione o arquivo, confira os metadados e envie para revisão. A aprovação em **Administração** torna o arquivo visível na biblioteca pública. Os seletores do cabeçalho alteram idioma e tema.
+
+[English instructions](README.en.md) · [Relatório de QA e seis capturas](QA.md) · [Histórico de alterações](CHANGELOG.md)

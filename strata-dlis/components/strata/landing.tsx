@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useHydrated } from "./use-hydrated";
 import { useI18n } from "@/lib/i18n/provider";
 import type { CatalogFile } from "@/lib/catalog";
 
@@ -21,6 +22,7 @@ function reading(depth: number, track: number) {
   );
 }
 function Demo() {
+  const hydrated = useHydrated();
   const { translate: t, number } = useI18n();
   const [start, setStart] = useState(1200),
     [span, setSpan] = useState(100);
@@ -72,6 +74,7 @@ function Demo() {
             );
         }}
       >
+        <rect width="500" height="290" fill="transparent" pointerEvents="all" />
         {Array.from({ length: 6 }, (_, i) => (
           <g key={i}>
             <path d={`M48 ${8 + i * 54}h448`} stroke="#314956" />
@@ -104,15 +107,24 @@ function Demo() {
         ))}
       </svg>
       <div className="log-controls">
-        <button onClick={() => zoom(span / 1.5)} aria-label={t("Ampliar")}>
+        <button
+          disabled={!hydrated}
+          onClick={() => zoom(span / 1.5)}
+          aria-label={t("Ampliar")}
+        >
           ＋
         </button>
-        <button onClick={() => zoom(span * 1.5)} aria-label={t("Reduzir")}>
+        <button
+          disabled={!hydrated}
+          onClick={() => zoom(span * 1.5)}
+          aria-label={t("Reduzir")}
+        >
           −
         </button>
         <input
           aria-label={t("Profundidade")}
           type="range"
+          disabled={!hydrated}
           min={1000}
           max={1800 - span}
           value={start}

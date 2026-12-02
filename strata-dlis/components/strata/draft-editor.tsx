@@ -49,7 +49,8 @@ export function DraftEditor({
     }
   }, [owner, refresh]);
   useEffect(() => {
-    void Promise.resolve().then(refresh)
+    void Promise.resolve()
+      .then(refresh)
       .then(synchronize)
       .catch(() => setError("NETWORK_ERROR"));
     window.addEventListener("online", synchronize);
@@ -100,7 +101,7 @@ export function DraftEditor({
     setTitle(doc.title);
     setActive(id);
   }
-  async function restore(doc: DraftDocument) {
+  async function restore(doc: DraftDocument, resume?: Revision) {
     if (!onRestore || snapshot?.hash !== doc.hash) {
       setError(t("Abra o DLIS original no visualizador."));
       return;
@@ -108,7 +109,12 @@ export function DraftEditor({
     setActive("");
     try {
       await onRestore(doc);
-      await start(doc);
+      if (resume) {
+        latest.current = resume;
+        setTitle(doc.title);
+        setNotes(doc.notes);
+        setActive(resume.id);
+      } else await start(doc);
     } catch (e) {
       setError(e instanceof Error ? e.message : "UNKNOWN_ERROR");
     }
@@ -201,9 +207,16 @@ export function DraftEditor({
               onClick={async () => {
                 await queue.current;
                 setActive("");
-                const current=latest.current?.id===entry.id ? latest.current : last;
-                latest.current=current;
-                await commit(entry.id,active===entry.id&&documentText ? JSON.parse(documentText):current.document,!last.published);
+                const current =
+                  latest.current?.id === entry.id ? latest.current : last;
+                latest.current = current;
+                await commit(
+                  entry.id,
+                  active === entry.id && documentText
+                    ? JSON.parse(documentText)
+                    : current.document,
+                  !last.published,
+                );
               }}
             >
               {last.published ? t("Voltar para rascunho") : t("Publicar")}
@@ -220,6 +233,14 @@ export function DraftEditor({
               >
                 {t("Abrir publicação")}
               </a>
+            )}
+            {onRestore && !last.published && (
+              <button
+                className="button"
+                onClick={() => restore(last.document, last)}
+              >
+                {t("Continuar edição")}
+              </button>
             )}
             <details>
               <summary>

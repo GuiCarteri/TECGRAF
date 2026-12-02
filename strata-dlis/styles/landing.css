@@ -210,3 +210,5 @@
 html[data-theme="light"] .strata-hero {background:radial-gradient(ellipse at 90% 80%,#c5ddd8,transparent 68%),#f2f6f2;color:#142e35}
 @media(prefers-color-scheme:light){html[data-theme="system"] .strata-hero{background:radial-gradient(ellipse at 90% 80%,#c5ddd8,transparent 68%),#f2f6f2;color:#142e35}}
 @media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}}
+
+.strata-instrument svg { user-select:none; }
