@@ -635,5 +635,22 @@
   "Explore arquivos no navegador, direto da sua pasta.": "直接在浏览器中查看文件夹中的文件。",
   "Curvas catalogadas": "收录曲线",
   "Metros perfilados por arquivo": "各文件测井米数合计",
-  "Continuar edição": "继续编辑"
+  "Continuar edição": "继续编辑",
+  "Modelo de dados do poço": "井数据模型",
+  "Árvore de poços": "井数据树",
+  "Explore a origem de cada curva no arquivo DLIS.": "追溯每条曲线在 DLIS 文件中的来源。",
+  "Adicionar DLIS ou modelo JSON": "添加 DLIS 或 JSON 模型",
+  "Adicione um DLIS ou importe um modelo para explorar seus poços.": "添加 DLIS 文件或导入模型以浏览井数据。",
+  "Poços": "井",
+  "Arquivos": "文件",
+  "Arquivos lógicos": "逻辑文件",
+  "Curvas": "曲线",
+  "Relações": "关系",
+  "Tabela de curvas": "曲线表",
+  "Expandir tudo": "全部展开",
+  "Recolher tudo": "全部折叠",
+  "Arquivo lógico": "逻辑文件",
+  "Interpretações": "解释",
+  "Relatórios": "报告",
+  "Nenhum registro vinculado a estes arquivos.": "这些文件没有关联记录。"
 }

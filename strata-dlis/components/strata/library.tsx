@@ -146,10 +146,10 @@ export function Library({landing=false}:{landing?:boolean}={}) {
             )}
           </p>
         </div>
-        <a className="button primary" href="/publish">
-          <Upload size={17} />
-          {translate("Publicar arquivo")}
-        </a>
+        <div className="row">
+          <a className="button" href="/wells">{translate("Árvore de poços")}</a>
+          <a className="button primary" href="/publish"><Upload size={17} />{translate("Publicar arquivo")}</a>
+        </div>
       </div>
       <div className="stats-strip">
         <div>

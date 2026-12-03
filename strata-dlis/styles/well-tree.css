@@ -1,0 +1,179 @@
+.model-title,
+.model-sidebar h2,
+.model-sidebar button,
+.model-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.model-title {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 1.6rem;
+}
+.model-title h1 {
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+}
+.model-title p,
+.model-stats span,
+.model-related p,
+.model-curves span {
+  color: var(--muted-foreground);
+}
+.model-import {
+  position: relative;
+  overflow: hidden;
+}
+.model-import input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.model-import:focus-within {
+  outline: 2px solid currentColor;
+}
+.model-layout {
+  display: grid;
+  grid-template-columns: minmax(165px, 205px) minmax(0, 1fr);
+  gap: 1.5rem;
+}
+.model-sidebar,
+.model-stats,
+.model-relations,
+.model-related section {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+.model-sidebar {
+  align-self: start;
+  padding: 0.9rem;
+}
+.model-sidebar h2 {
+  font-size: 1rem;
+  margin-bottom: 0.8rem;
+}
+.model-sidebar button {
+  width: 100%;
+  padding: 0.6rem;
+  border-radius: 0.4rem;
+  text-align: left;
+}
+.model-sidebar button[aria-pressed="true"],
+.model-actions button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  box-shadow: inset 3px 0 #258f88;
+}
+.model-body > h2 {
+  font-size: 1.6rem;
+  margin-bottom: 0.7rem;
+}
+.model-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0.9rem 1.1rem;
+  gap: 0.8rem;
+}
+.model-stats strong,
+.model-stats span {
+  display: block;
+}
+.model-stats strong {
+  font-size: 1.35rem;
+}
+.model-stats span,
+.model-related p {
+  font-size: 0.85rem;
+}
+.model-actions {
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+.model-relations {
+  padding: 0.8rem;
+  overflow: hidden;
+}
+.model-relations summary {
+  cursor: pointer;
+  padding: 0.55rem;
+  overflow-wrap: anywhere;
+}
+.model-relations summary svg {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 0.45rem;
+  color: var(--muted-foreground);
+}
+.model-lf,
+.model-frame {
+  margin-left: 1.1rem;
+  border-left: 1px solid var(--border);
+  padding-left: 0.45rem;
+}
+.model-frame small {
+  margin-left: 0.7rem;
+  color: var(--muted-foreground);
+}
+.model-curves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 0.35rem;
+  padding: 0.5rem;
+}
+.model-curves > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  padding: 0.3rem 0.5rem;
+  font:
+    0.83rem/1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.model-scroll {
+  overflow: auto;
+  max-height: 66vh;
+}
+.model-scroll table {
+  width: 100%;
+  font-size: 0.85rem;
+  text-align: left;
+}
+.model-scroll td,
+.model-scroll th {
+  padding: 0.35rem;
+  border-bottom: 1px solid var(--border);
+}
+.model-related {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+.model-related section {
+  padding: 1rem;
+}
+@media (max-width: 720px) {
+  .model-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .model-sidebar button {
+    width: auto;
+    display: inline-flex;
+  }
+  .model-stats,
+  .model-related {
+    grid-template-columns: 1fr 1fr;
+  }
+  .model-lf,
+  .model-frame {
+    margin-left: 0.4rem;
+  }
+}

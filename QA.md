@@ -29,3 +29,16 @@ Na raiz, execute `npm run setup`. Em `strata-dlis/`, execute `npm run build`, `n
 ## Limites e acompanhamento
 
 O maior DLIS disponibilizado tinha 98.426.012 bytes. O ensaio com arquivo real de 500 MB ou mais depende de uma amostra desse porte. A comparação independente dos cinco arquivos distintos está no [relatório científico](strata-dlis/docs/FASE_4.md). Restam homologação de entrega de e-mail no Supabase institucional, revisão manual com leitor de tela e repetição das medições no domínio de produção.
+
+## Árvore de poços
+
+Em **Biblioteca pública → Árvore de poços**, entre na conta e selecione o poço. A tela exibe a hierarquia de arquivos, arquivos lógicos, frames e canais, com alternância para tabela. **Adicionar DLIS ou modelo JSON** importa metadados no navegador. A mesma conta pode reabri-los nesse navegador. A árvore também lista publicações públicas aprovadas e os arquivos da própria conta.
+
+A suíte `test:phase2` verifica um arquivo publicado, um arquivo local, a unidade da curva, recolhimento e expansão, deduplicação e persistência. Para comparar os arquivos originais com uma leitura independente, execute em `strata-dlis` com Python 3.11+ e `dlisio` instalado:
+
+```bash
+python tests/well-tree-reference.py /pasta/dlis /tmp/modelo.json
+STRATA_TREE_REFERENCE=/tmp/modelo.json STRATA_TREE_SAMPLES=/pasta/dlis npm run test:phase2
+```
+
+No teste com três poços de cimentação, cinco DLIS distintos continham cinco arquivos lógicos, 18 frames e 1.395 ocorrências de canais. O Playwright comparou os nomes e unidades exibidos em cada frame com a referência, tanto ao abrir os DLIS quanto ao importar o JSON em outro contexto de navegador.

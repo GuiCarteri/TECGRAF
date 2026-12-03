@@ -635,5 +635,22 @@
   "Explore arquivos no navegador, direto da sua pasta.": "Explore files in your browser, directly from your folder.",
   "Curvas catalogadas": "Cataloged curves",
   "Metros perfilados por arquivo": "Logged meters across files",
-  "Continuar edição": "Continue editing"
+  "Continuar edição": "Continue editing",
+  "Modelo de dados do poço": "Well Data Model",
+  "Árvore de poços": "Well tree",
+  "Explore a origem de cada curva no arquivo DLIS.": "Trace each curve back to its DLIS file.",
+  "Adicionar DLIS ou modelo JSON": "Add DLIS or JSON model",
+  "Adicione um DLIS ou importe um modelo para explorar seus poços.": "Add a DLIS file or import a model to explore your wells.",
+  "Poços": "Wells",
+  "Arquivos": "Files",
+  "Arquivos lógicos": "Logical files",
+  "Curvas": "Curves",
+  "Relações": "Relationships",
+  "Tabela de curvas": "Curve table",
+  "Expandir tudo": "Expand all",
+  "Recolher tudo": "Collapse all",
+  "Arquivo lógico": "Logical file",
+  "Interpretações": "Interpretations",
+  "Relatórios": "Reports",
+  "Nenhum registro vinculado a estes arquivos.": "No records linked to these files."
 }

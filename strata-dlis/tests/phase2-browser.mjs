@@ -1,3 +1,4 @@
+import {testPublishedWell,testRealWells} from "./well-tree-browser.mjs";
 import {testLanding} from "./landing-browser.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
@@ -180,6 +181,8 @@ try {
       .get()
       .password_hash.startsWith("argon2id-v19-m19456-t2-p1$"),
   );
+  if(env.STRATA_TREE_REFERENCE)await testRealWells(page,base,env);
+  if(env.STRATA_TREE_REFERENCE)await page.goto(base+"/account");
   const storeTheme = page.waitForResponse(response => response.url().endsWith("/api/preferences") && response.request().method()==="POST");
   await page.locator(".theme-select").selectOption("dark");
   assert.equal((await storeTheme).status(),204);
@@ -452,6 +455,7 @@ try {
   const limit = await api("auth/recover", { email: "rate@example.test" });
   assert.equal(limit.status(), 429);
   assert.ok(Number(limit.headers()["retry-after"]) > 0);
+  await testPublishedWell(page,base,expectedWell);
   await testLanding(library,base,env.PHASE7_EVIDENCE);
   assert.deepEqual(crashes, []);
   console.log(

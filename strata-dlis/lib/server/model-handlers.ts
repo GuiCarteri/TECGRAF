@@ -1,3 +1,4 @@
+import { wellTreeIndex } from "./well-tree";
 import { z } from "zod";
 import { fileModel } from "../model/file-model";
 import { wellInput, wellLinkInput, reportInput } from "../model/contracts";
@@ -83,6 +84,7 @@ export async function modelHandler(
 ): Promise<unknown | undefined> {
   const [route, id, action] = path;
   if (!(
+    route === "well-tree" ||
     route === "wells" ||
     route === "reports" ||
     route === "interpretations" ||
@@ -91,6 +93,10 @@ export async function modelHandler(
     return undefined;
   const user: User = await requireUser();
   if (path.length > (route === "files" ? 3 : 2)) throw missing();
+  if (route === "well-tree") {
+    if (id || request.method !== "GET") throw missing();
+    return wellTreeIndex(user.id);
+  }
   if (route === "files") {
     const file = await readableFile(id, user);
     if (action === "model" && request.method === "GET") {

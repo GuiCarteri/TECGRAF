@@ -635,5 +635,22 @@
   "Explore arquivos no navegador, direto da sua pasta.": "Explora archivos en el navegador desde tu carpeta.",
   "Curvas catalogadas": "Curvas catalogadas",
   "Metros perfilados por arquivo": "Metros perfilados por archivo",
-  "Continuar edição": "Continuar editando"
+  "Continuar edição": "Continuar editando",
+  "Modelo de dados do poço": "Modelo de datos del pozo",
+  "Árvore de poços": "Árbol de pozos",
+  "Explore a origem de cada curva no arquivo DLIS.": "Rastree el origen de cada curva en el archivo DLIS.",
+  "Adicionar DLIS ou modelo JSON": "Añadir DLIS o modelo JSON",
+  "Adicione um DLIS ou importe um modelo para explorar seus poços.": "Añada un archivo DLIS o importe un modelo para explorar sus pozos.",
+  "Poços": "Pozos",
+  "Arquivos": "Archivos",
+  "Arquivos lógicos": "Archivos lógicos",
+  "Curvas": "Curvas",
+  "Relações": "Relaciones",
+  "Tabela de curvas": "Tabla de curvas",
+  "Expandir tudo": "Expandir todo",
+  "Recolher tudo": "Contraer todo",
+  "Arquivo lógico": "Archivo lógico",
+  "Interpretações": "Interpretaciones",
+  "Relatórios": "Informes",
+  "Nenhum registro vinculado a estes arquivos.": "No hay registros vinculados a estos archivos."
 }
