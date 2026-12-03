@@ -41,6 +41,6 @@ O catálogo e o guia abrem como visitante. Em desenvolvimento, com as duas vari�
 
 **Arquivos e rascunhos.** Para explorar um DLIS na sua máquina, entre na conta e abra **Visualizador → Galeria da pasta local**. Escolha uma pasta ou arraste arquivos. Depois de abrir o perfil, expanda **Meus rascunhos** e clique em **Novo rascunho**. As versões ficam disponíveis em **Minha conta → Meus rascunhos**. Para restaurar uma versão no visualizador, abra o DLIS original. A edição offline funciona com o visualizador aberto. A sincronização envia o documento de análise quando a conexão volta.
 
-**Publicação.** Em **Publicar DLIS**, selecione o arquivo, confira os metadados e envie para revisão. A aprovação em **Administração** torna o arquivo visível na biblioteca pública. Os seletores do cabeçalho alteram idioma e tema.
+**Publicação.** Em **Publicar DLIS**, selecione o arquivo, confira os metadados e envie para revisão. A aprovação em **Administração** torna o arquivo visível na biblioteca pública. O idioma muda assim que você o seleciona no cabeçalho. Em **Minha conta → Ajustes da conta → Aparência**, escolha tema claro, escuro ou automático.
 
 [English instructions](README.en.md) · [Relatório de QA e seis capturas](QA.md) · [Histórico de alterações](CHANGELOG.md)

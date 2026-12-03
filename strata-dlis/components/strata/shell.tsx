@@ -11,11 +11,9 @@ import {
   ArrowUpRight,
   Menu,
 } from "lucide-react";
-import { useHydrated } from "./use-hydrated";
 import Link from "next/link";
 import type { UserProfile } from "@/lib/api-types";
 import { api } from "@/lib/api";
-import { themes, themeLabels, type Theme } from "@/lib/i18n";
 import { CommandPalette } from "./command-palette";
 import { LanguageSelector } from "./language-selector";
 import { Toaster } from "@/components/ui/sonner";
@@ -59,11 +57,10 @@ export function Shell({
   active: string;
   initialUser?: UserProfile;
 }) {
-  const { translate, theme, setTheme } = useI18n();
+  const { translate } = useI18n();
   const [fetchedUser, setUser] = useState<UserProfile | null>(initialUser ?? null);
   const user = initialUser ?? fetchedUser;
   const [menu, setMenu] = useState(false);
-  const hydrated = useHydrated();
   useEffect(() => {
     if (initialUser) return;
     api<{ user: UserProfile | null }>("me")
@@ -124,19 +121,6 @@ export function Shell({
         <div className="account-nav">
           <CommandPalette admin={user?.role === "admin"} signedIn={!!user} />
           <LanguageSelector />
-          <select
-            className="theme-select"
-            disabled={!hydrated}
-            aria-label={translate("Aparência")}
-            value={theme}
-            onChange={(event) => setTheme(event.target.value as Theme)}
-          >
-            {themes.map((option) => (
-              <option key={option} value={option}>
-                {translate(themeLabels[option])}
-              </option>
-            ))}
-          </select>
           {user ? (
             <a
               className="user-link"

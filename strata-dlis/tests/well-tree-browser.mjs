@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { makeFixture } from "./fixtures/dlis.mjs";
 
 export async function testPublishedWell(page, base, well) {
   await page.goto(base + "/data-model");
   await page.waitForURL("**/wells");
-  await page.getByRole("button", { name: well, exact: true }).click();
+  await page.locator("#model-well").selectOption({ label: well });
   const tree = page.locator(".model-relations");
-  await tree
-    .locator('[data-curve="GR"]')
-    .first()
-    .waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Expandir tudo" }).click();
-  assert.ok(await tree.locator('[data-curve="GR"]').first().isVisible());
+  await tree.locator('[data-curve="GR"]').first().waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Recolher tudo" }).click();
-  assert.equal(await tree.locator("details[open]").count(), 0);
+  assert.equal(await tree.locator("[data-file]").count(), 0);
+  await tree.locator('[data-level="well"] button').click();
+  await tree.locator("[data-file]").first().waitFor();
   await page.getByRole("button", { name: "Tabela de curvas" }).click();
   await tree.getByRole("cell", { name: "gAPI", exact: true }).first().waitFor();
   const sample = {
@@ -25,16 +23,18 @@ export async function testPublishedWell(page, base, well) {
   };
   const input = page.locator(".model-import input:enabled");
   await input.setInputFiles(sample);
-  await page
-    .getByRole("heading", { name: "Private QA", exact: true })
-    .waitFor();
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#model-well")?.selectedOptions[0]?.textContent ===
+      "Private QA",
+  );
   await input.setInputFiles(sample);
   await page.waitForFunction(
     () => !document.querySelector(".model-import input").disabled,
   );
   await page.reload();
-  await page.getByRole("button", { name: "Private QA", exact: true }).click();
-  assert.equal(await page.locator("details[data-file]").count(), 1);
+  await page.locator("#model-well").selectOption({ label: "Private QA" });
+  assert.equal(await page.locator("[data-file]").count(), 1);
   console.log(
     "PASS modelo publicado e local, expansão, tabela, deduplicação e persistência.",
   );
@@ -64,10 +64,12 @@ export async function testRealWells(page, base, env) {
   }
   async function compare(tab) {
     for (const [well, rows] of groups) {
-      await tab.getByRole("button", { name: well || "—", exact: true }).click();
+      await tab
+        .locator("#model-well")
+        .selectOption({ label: well || "Poço não informado" });
       await tab.getByRole("button", { name: "Expandir tudo" }).click();
       assert.equal(
-        await tab.locator("details[data-file]").count(),
+        await tab.locator("[data-file]").count(),
         new Set(rows.map((r) => r.hash)).size,
       );
       for (const { hash, index, lf } of rows) {
@@ -75,11 +77,9 @@ export async function testRealWells(page, base, env) {
           '[data-file="' + hash + '"] [data-lf="' + index + '"]',
         );
         assert.equal(
-          (await branch.locator(":scope > summary").innerText())
-            .split(" · ")
-            .slice(1)
-            .join(" · ")
-            .trim(),
+          await branch
+            .locator(":scope > .flow-node .node-copy b")
+            .textContent(),
           lf.name || "—",
         );
         const frames = await branch
@@ -89,7 +89,7 @@ export async function testRealWells(page, base, env) {
               name: node.dataset.frame,
               curves: [...node.querySelectorAll("[data-curve]")].map((el) => ({
                 name: el.querySelector("b").textContent,
-                unit: el.querySelector("span").textContent,
+                unit: el.querySelector("small").textContent,
               })),
             })),
           );
@@ -132,12 +132,85 @@ export async function testRealWells(page, base, env) {
       .setInputFiles(env.STRATA_TREE_REFERENCE);
     await compare(tab);
     if (env.STRATA_TREE_SCREENSHOT) {
-      await tab.evaluate(() =>
-        document
-          .querySelectorAll("[data-frame]")
-          .forEach((node, i) => (node.open = i === 0)),
-      );
+      const selector = tab.locator("#model-well");
+      const options = await selector.locator("option").allTextContents();
+      await selector.selectOption({ label: options[0] });
+      await selector.selectOption({ label: options.at(-1) });
+      const before = await selector.inputValue();
+      await tab.locator(".language-selector select").selectOption("en");
+      await tab
+        .getByRole("heading", { name: "Well Data Model", exact: true })
+        .waitFor();
+      assert.equal(await selector.inputValue(), before);
+      await tab.locator(".language-selector select").selectOption("pt-BR");
+      const positions = await tab
+        .locator(".flow-headings > div")
+        .evaluateAll((nodes) =>
+          nodes.map((el) => el.getBoundingClientRect().x),
+        );
+      assert.ok(positions.every((x, i) => !i || x > positions[i - 1] + 60));
+      const frame = tab.locator("[data-frame]").first();
+      const curves = frame.locator("[data-curve]");
+      const visible = await curves.count();
+      const toggle = frame.locator(":scope > .flow-node button[aria-expanded]");
+      await toggle.click();
+      assert.equal(await curves.count(), 0);
+      await toggle.click();
+      assert.equal(await curves.count(), visible);
       await tab.screenshot({ path: env.STRATA_TREE_SCREENSHOT });
+      await tab.setViewportSize({ width: 390, height: 844 });
+      assert.ok(
+        await tab.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      const diagram = tab.locator(".flow-viewport");
+      await diagram.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      assert.ok(await diagram.evaluate((el) => el.scrollLeft > 0));
+      const shot = parse(env.STRATA_TREE_SCREENSHOT);
+      await tab.screenshot({
+        path: join(shot.dir, shot.name + "-mobile" + shot.ext),
+      });
+      await tab.setViewportSize({ width: 1500, height: 990 });
+      const hiddenCount = await frame.locator(".node-more").count();
+      assert.equal(hiddenCount, 1);
+      await frame.locator(".node-more").click();
+      assert.ok((await curves.count()) > visible);
+      const stored = tab.waitForResponse(
+        (r) =>
+          r.url().endsWith("/api/preferences") &&
+          r.request().method() === "POST",
+      );
+      await tab.goto(base + "/account");
+      await tab
+        .locator("#settings")
+        .getByLabel("Aparência")
+        .selectOption("dark");
+      assert.equal((await stored).status(), 204);
+      await tab.goto(base + "/wells");
+      await tab.locator("#model-well").selectOption({ label: options.at(-1) });
+      await tab.locator(".flow-node[data-level=curve]").first().waitFor();
+      assert.equal(
+        await tab.locator("html").getAttribute("data-theme"),
+        "dark",
+      );
+      await tab.screenshot({
+        path: join(shot.dir, shot.name + "-escuro" + shot.ext),
+      });
+      // Restaura a preferência da conta usada pelas demais verificações.
+      await tab.goto(base + "/account");
+      const restored = tab.waitForResponse(
+        (r) =>
+          r.url().endsWith("/api/preferences") &&
+          r.request().method() === "POST",
+      );
+      await tab
+        .locator("#settings")
+        .getByLabel("Aparência")
+        .selectOption("system");
+      assert.equal((await restored).status(), 204);
     }
   } finally {
     await fresh.close();

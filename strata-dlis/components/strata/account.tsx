@@ -4,6 +4,7 @@ import { LoadingPanel } from "./controls";
 import { useI18n } from "@/lib/i18n/provider";
 import { useState, useEffect } from "react";
 import {
+  Settings2,
   UserRound,
   ArrowUpRight,
   History,
@@ -23,10 +24,13 @@ import {
 } from "@/components/ui/table";
 import type { AccountData, UserProfile } from "@/lib/api-types";
 import { api } from "@/lib/api";
+import { themes, themeLabels, type Theme } from "@/lib/i18n";
+import { useHydrated } from "./use-hydrated";
 import { DeletePublication } from "./delete-publication";
 type Sections = Omit<AccountData, "user">;
 export function Account({ initialUser }: { initialUser: UserProfile }) {
-  const { translate, message, locale } = useI18n();
+  const { translate, message, locale, theme, setTheme } = useI18n();
+  const hydrated = useHydrated();
   const [data, setData] = useState<Partial<Sections>>({});
   const [failures, setFailures] = useState<
     Partial<Record<keyof Sections, string>>
@@ -100,6 +104,30 @@ export function Account({ initialUser }: { initialUser: UserProfile }) {
               }[initialUser.role]
             }
           </span>
+          <section
+            className="account-settings"
+            id="settings"
+            aria-labelledby="settings-title"
+          >
+            <h3 id="settings-title">
+              <Settings2 size={16} />
+              {translate("Ajustes da conta")}
+            </h3>
+            <label htmlFor="account-theme">{translate("Aparência")}</label>
+            <select
+              id="account-theme"
+              className="pick theme-select"
+              value={theme}
+              disabled={!hydrated}
+              onChange={(e) => setTheme(e.target.value as Theme)}
+            >
+              {themes.map((mode) => (
+                <option key={mode} value={mode}>
+                  {translate(themeLabels[mode])}
+                </option>
+              ))}
+            </select>
+          </section>
           <div className="stack" style={{ marginTop: 30 }}>
             {initialUser.role === "admin" && (
               <a className="button" href="/admin">

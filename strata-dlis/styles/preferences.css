@@ -94,8 +94,7 @@ body {
   background: var(--card);
   color: var(--muted-foreground);
 }
-.command-trigger,
-.theme-select {
+.command-trigger {
   min-height: 36px;
   border: 1px solid #76929e;
   background: transparent;
@@ -112,7 +111,6 @@ body {
 .command-trigger kbd {
   font: 500 0.7rem var(--font-interface);
 }
-.theme-select,
 .language-selector select {
   color-scheme: dark;
 }
@@ -201,9 +199,6 @@ body {
     justify-content: flex-end;
     gap: var(--space-2);
   }
-  .theme-select {
-    max-width: 8.4rem;
-  }
 }
 @media (max-width: 520px) {
   .topbar {
@@ -251,11 +246,6 @@ body {
   .language-selector select {
     min-width: 0;
   }
-  .theme-select {
-    grid-column: 3/5;
-    grid-row: 2;
-    max-width: 100%;
-  }
   .step-line {
     flex-wrap: wrap;
     row-gap: var(--space-2);
@@ -287,3 +277,8 @@ body {
     border: 0;
   }
 }
+
+.account-settings { margin-top: 1.4rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.account-settings h3 { display:flex; gap: .5rem; align-items:center; font-weight: 650; }
+.account-settings label { display:block; margin: .75rem 0 .25rem; font-size: .84rem; color: var(--muted-foreground); }
+.account-settings select { width:100%; }

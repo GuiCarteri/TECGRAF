@@ -132,6 +132,18 @@ try {
     );
     return stdout.match(/(?:Confirmação|Recuperação) · (\d{6})/)?.[1];
   };
+  const native = await browser.newContext({ javaScriptEnabled:false, locale:"pt-BR" });
+  try {
+    const nativePage=await native.newPage();
+    await nativePage.goto(base+"/login");
+    await nativePage.locator(".locale-fallback summary").click();
+    await Promise.all([
+      nativePage.waitForNavigation(),
+      nativePage.locator(".locale-fallback button[value=en]").click(),
+    ]);
+    assert.equal(await nativePage.locator("html").getAttribute("lang"), "en");
+    assert.equal(new URL(nativePage.url()).pathname, "/login");
+  } finally { await native.close(); }
   await library.goto(base + "/");
   await library.locator("head meta[name=description]").waitFor({ state: "attached" });
   assert.equal(await library.locator(".app-shell").count(), 1);
@@ -183,8 +195,11 @@ try {
   );
   if(env.STRATA_TREE_REFERENCE)await testRealWells(page,base,env);
   if(env.STRATA_TREE_REFERENCE)await page.goto(base+"/account");
+  const settings=page.locator("#settings");
+  assert.equal(await page.locator(".topbar .theme-select").count(),0);
+  await settings.getByRole("heading",{name:"Ajustes da conta"}).waitFor();
   const storeTheme = page.waitForResponse(response => response.url().endsWith("/api/preferences") && response.request().method()==="POST");
-  await page.locator(".theme-select").selectOption("dark");
+  await settings.getByLabel("Aparência").selectOption("dark");
   assert.equal((await storeTheme).status(),204);
   const state = await ctx.storageState();
   assert.ok(
@@ -429,7 +444,7 @@ try {
   if (env.PHASE3_EVIDENCE) {
     await mkdir(env.PHASE3_EVIDENCE, {recursive:true});
     for (const theme of ["light","dark"]) {
-      await library.locator(".theme-select").selectOption(theme);
+      await library.emulateMedia({colorScheme:theme});
       await library.evaluate(() => scrollTo(0,0));
       await library.screenshot({path:join(env.PHASE3_EVIDENCE,"phase3-"+theme+".jpg"), quality:82,animations:"disabled", fullPage:true});
     }

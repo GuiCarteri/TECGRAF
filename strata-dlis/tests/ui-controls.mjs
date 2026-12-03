@@ -75,15 +75,7 @@ try {
     await language(locale);
     assert.match(doc.cookie, new RegExp(`strata_locale=${locale}`));
   }
-  const apply = new window.Event("submit", { bubbles: true, cancelable: true });
-  await act(async () => {
-    doc.querySelector(".language-selector").dispatchEvent(apply);
-  });
-  assert.equal(
-    apply.defaultPrevented,
-    true,
-    "Apply must preserve local file/form state without navigation",
-  );
+  assert.equal(doc.querySelector(".language-selector button"), null);
   await act(async () => {
     doc
       .querySelector("form.stack")
@@ -178,7 +170,7 @@ try {
   );
   window.strataTest.unmount();
   console.log(
-    "PASS: React language changes, Apply without reload, preserved inputs, login submission/errors and blocked-cookie handling (DOM emulation)",
+    "PASS: React language changes, immediate selection without reload, preserved inputs, login submission/errors and blocked-cookie handling (DOM emulation)",
   );
 } finally {
   for (const channel of channels) {

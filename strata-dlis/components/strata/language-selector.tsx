@@ -2,26 +2,35 @@
 import { useId } from "react";
 import { useI18n } from "@/lib/i18n/provider";
 import { languageNames, locales, parseLocale } from "@/lib/i18n";
+import { useHydrated } from "./use-hydrated";
 
-/**
- * Keep instantaneous React translation when hydration works.
- * The ordinary GET form remains usable if the browser's RSC bundle fails.
- */
 export function LanguageSelector() {
   const { locale, setLocale, translate, syncAccount } = useI18n();
   const id = useId();
+  const hydrated = useHydrated();
+  if (!hydrated)
+    return (
+      <details className="language-selector locale-fallback">
+        <summary aria-label={translate("language")}>
+          {languageNames[locale]}
+        </summary>
+        <form action="/api/locale" method={syncAccount ? "post" : "get"}>
+          {locales.map((code) => (
+            <button
+              key={code}
+              type="submit"
+              name="lang"
+              value={code}
+              lang={code}
+            >
+              {languageNames[code]}
+            </button>
+          ))}
+        </form>
+      </details>
+    );
   return (
-    <form
-      className="language-selector"
-      action="/api/locale"
-      method={syncAccount ? "post" : "get"}
-      onSubmit={(event) => {
-        event.preventDefault();
-        setLocale(
-          parseLocale(String(new FormData(event.currentTarget).get("lang"))),
-        );
-      }}
-    >
+    <div className="language-selector">
       <label htmlFor={id} className="sr-only">
         {translate("language")}
       </label>
@@ -37,9 +46,6 @@ export function LanguageSelector() {
           </option>
         ))}
       </select>
-      <button className="language-apply" type="submit">
-        {translate("Aplicar")}
-      </button>
-    </form>
+    </div>
   );
 }

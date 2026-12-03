@@ -652,5 +652,12 @@
   "Arquivo lógico": "逻辑文件",
   "Interpretações": "解释",
   "Relatórios": "报告",
-  "Nenhum registro vinculado a estes arquivos.": "这些文件没有关联记录。"
+  "Nenhum registro vinculado a estes arquivos.": "这些文件没有关联记录。",
+  "Poço": "井",
+  "Ajustes da conta": "账户设置",
+  "Tema e aparência": "主题和外观",
+  "Mais {count}": "另有 {count} 项",
+  "Arquivo local": "本地文件",
+  "{count} curvas": "{count} 条曲线",
+  "Caminho de navegação": "导航路径"
 }

@@ -55,7 +55,7 @@ try {
   assert.equal(await log.inputValue(), "log");
   await log.selectOption("linear");
   await panel.getByLabel("Paleta para daltonismo").check();
-  await page.locator(".theme-select").selectOption("dark");
+  await page.emulateMedia({colorScheme:"dark"});
   await panel
     .locator("summary")
     .filter({ hasText: "Escalas e paleta" })
@@ -106,7 +106,7 @@ try {
     });
   }
   if (evidence) {
-    await page.locator(".theme-select").selectOption("light");
+    await page.emulateMedia({colorScheme:"light"});
     await panel.getByRole("button", { name: "Comparar poços" }).click();
     await panel
       .locator(".sheet-scroll")

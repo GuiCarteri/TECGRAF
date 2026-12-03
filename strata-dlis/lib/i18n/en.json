@@ -652,5 +652,12 @@
   "Arquivo lógico": "Logical file",
   "Interpretações": "Interpretations",
   "Relatórios": "Reports",
-  "Nenhum registro vinculado a estes arquivos.": "No records linked to these files."
+  "Nenhum registro vinculado a estes arquivos.": "No records linked to these files.",
+  "Poço": "Well",
+  "Ajustes da conta": "Account settings",
+  "Tema e aparência": "Theme and appearance",
+  "Mais {count}": "{count} more",
+  "Arquivo local": "Local file",
+  "{count} curvas": "{count} curves",
+  "Caminho de navegação": "Breadcrumb"
 }

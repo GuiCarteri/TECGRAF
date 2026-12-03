@@ -652,5 +652,12 @@
   "Arquivo lógico": "Archivo lógico",
   "Interpretações": "Interpretaciones",
   "Relatórios": "Informes",
-  "Nenhum registro vinculado a estes arquivos.": "No hay registros vinculados a estos archivos."
+  "Nenhum registro vinculado a estes arquivos.": "No hay registros vinculados a estos archivos.",
+  "Poço": "Pozo",
+  "Ajustes da conta": "Ajustes de la cuenta",
+  "Tema e aparência": "Tema y apariencia",
+  "Mais {count}": "{count} más",
+  "Arquivo local": "Archivo local",
+  "{count} curvas": "{count} curvas",
+  "Caminho de navegação": "Ruta de navegación"
 }

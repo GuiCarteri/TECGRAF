@@ -14,13 +14,13 @@ export async function wellTreeIndex(owner: string): Promise<TreeIndex> {
       owner,
     ).all<Branch>(),
     query(
-      "SELECT name,hash FROM analyses WHERE owner_id=? ORDER BY updated_at DESC",
+      "SELECT name,hash,updated_at FROM analyses WHERE owner_id=? ORDER BY updated_at DESC",
       owner,
-    ).all<{ name: string; hash: string }>(),
+    ).all<{ name: string; hash: string; updated_at: string }>(),
     query(
-      "SELECT title,source_hash FROM reports WHERE owner_id=? ORDER BY created_at DESC",
+      "SELECT title,source_hash,created_at FROM reports WHERE owner_id=? ORDER BY created_at DESC",
       owner,
-    ).all<{ title: string; source_hash: string }>(),
+    ).all<{ title: string; source_hash: string; created_at: string }>(),
   ]);
   return {
     branches: branches.results,

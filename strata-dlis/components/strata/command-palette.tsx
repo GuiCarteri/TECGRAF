@@ -3,13 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { readCatalogFiles, type CatalogFile } from "@/lib/catalog";
-import {
-  languageNames,
-  locales,
-  themeLabels,
-  themes,
-  type MessageKey,
-} from "@/lib/i18n";
+import { languageNames, locales, type MessageKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/provider";
 
 const pages: [MessageKey, string][] = [
@@ -29,7 +23,7 @@ export function CommandPalette({
   admin: boolean;
   signedIn: boolean;
 }) {
-  const { translate, setLocale, setTheme } = useI18n();
+  const { translate, setLocale } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -86,11 +80,16 @@ export function CommandPalette({
       detail: "",
       run: () => location.assign(path),
     })),
-    ...themes.map((theme) => ({
-      label: translate(themeLabels[theme]),
-      detail: translate("Aparência"),
-      run: () => setTheme(theme),
-    })),
+    ...(signedIn
+      ? [
+          {
+            label: translate("Ajustes da conta"),
+            detail: translate("Tema e aparência"),
+            run: () =>
+              location.assign(new URL("/account#settings", location.origin)),
+          },
+        ]
+      : []),
     ...locales.map((locale) => ({
       label: languageNames[locale],
       detail: translate("language"),

@@ -145,7 +145,10 @@ try {
   const dark = await cardBackground();
   await page.evaluate(() => scrollTo(0, 0));
   for (const mode of ["light", "dark"]) {
-    await theme.selectOption(mode);
+    await page.goto(base + "/account");
+    await page.locator("#settings .theme-select").selectOption(mode);
+    await page.goto(base);
+    await page.locator(".file-card").first().waitFor();
     await page.waitForFunction(
       (mode) => document.documentElement.dataset.theme === mode,
       mode,
@@ -158,7 +161,7 @@ try {
       ".field-label",
       ".eyebrow",
       ".topnav a.active",
-      ".theme-select",
+      ".language-selector select",
     ])
       samples.push(await contrast(selector));
     console.log(
@@ -190,9 +193,10 @@ try {
   );
   await page.keyboard.press("Meta+k");
   await search.fill("tema");
-  await search.press("ArrowDown");
   await search.press("Enter");
-  assert.equal(await theme.inputValue(), "light");
+  await page.waitForURL("**/account#settings");
+  assert.equal(await theme.inputValue(), "dark");
+  await theme.selectOption("system");
   await page.keyboard.press("Control+k");
   await search.fill("English");
   await search.press("Enter");
@@ -215,7 +219,7 @@ try {
       [...c.getContext("2d").getImageData(2, 3, 1, 1).data].join(),
     );
   }
-  await theme.selectOption("light");
+  await page.emulateMedia({colorScheme:"light"});
   await page.waitForFunction(
     () =>
       document
@@ -224,7 +228,7 @@ try {
         .getImageData(2, 3, 1, 1).data[0] === 255,
   );
   const before = await canvasBackground();
-  await theme.selectOption("dark");
+  await page.emulateMedia({colorScheme:"dark"});
   await page.waitForFunction(
     () =>
       document
@@ -248,18 +252,19 @@ try {
       "/admin",
     ]) {
       await page.goto(base + path);
-      await theme.waitFor();
+      await lang.waitFor();
+      assert.equal(await page.locator("header .theme-select").count(),0);
       await page.locator("main h1").first().waitFor();
       await checkWidth();
       if (width === 390 || width === 1100) {
-        await theme.selectOption(width === 390 ? "light" : "dark");
+        await page.emulateMedia({colorScheme:width === 390 ? "light" : "dark"});
         await accessibility();
       }
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);
-  await theme.selectOption("dark");
+  await page.emulateMedia({colorScheme:"dark"});
   await page.locator(".file-card").first().waitFor();
   await page.screenshot({ path: "test-results/phase3-mobile.png" });
   assert.deepEqual(errors, []);

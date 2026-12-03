@@ -25,8 +25,8 @@ export type Branch = {
 };
 export type TreeIndex = {
   branches: Branch[];
-  interpretations: { hash: string; name: string }[];
-  reports: { source_hash: string; title: string }[];
+  interpretations: { hash: string; name: string; updated_at: string }[];
+  reports: { source_hash: string; title: string; created_at: string }[];
 };
 export const wellKey = (b: Pick<Branch, "well" | "wellId">) =>
   JSON.stringify([b.wellId ?? null, b.well]);

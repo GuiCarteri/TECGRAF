@@ -1,14 +1,18 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import {
   Activity,
+  ChevronRight,
+  ClipboardList,
   Database,
-  FileText,
-  FolderTree,
+  FolderOpen,
   Layers3,
   Network,
   Table2,
+  Upload,
 } from "lucide-react";
+import { Relationships, type TreeRow, type Counts } from "./well-relationships";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/provider";
 import { fileModel, type LogicalFile } from "@/lib/model/file-model";
@@ -52,57 +56,6 @@ async function readSource(source: File) {
     client.destroy();
   }
 }
-type TreeRow = { branch: Branch; logical: TreeFile["logicalFiles"][number] };
-function Relationships({ rows }: { rows: TreeRow[] }) {
-  const { translate: t, number } = useI18n();
-  const groups = new Map<string, TreeRow[]>();
-  for (const row of rows) {
-    const group = groups.get(row.branch.hash);
-    if (group) group.push(row);
-    else groups.set(row.branch.hash, [row]);
-  }
-  return [...groups].map(([hash, group]) => (
-    <details key={hash} data-file={hash} open>
-      <summary>
-        <FileText size={17} />
-        {group[0].branch.name}
-      </summary>
-      {group.map(({ branch, logical }) => (
-        <details
-          className="model-lf"
-          data-lf={branch.index}
-          key={branch.index}
-          open
-        >
-          <summary>
-            <Layers3 size={16} />
-            {t("Arquivo lógico")} {number(branch.index + 1)} ·{" "}
-            {logical.name || "—"}
-          </summary>
-          {logical.frames.map((f, i) => (
-            <details className="model-frame" key={i} data-frame={f.name ?? ""}>
-              <summary>
-                <Activity size={16} />
-                {f.name || "—"}
-                <small>
-                  {number(f.curves.length)} {t("Curvas")}
-                </small>
-              </summary>
-              <div className="model-curves">
-                {f.curves.map((c, j) => (
-                  <div key={j} data-curve={c.name ?? ""}>
-                    <b>{c.name || "—"}</b>
-                    <span>{c.unit || "—"}</span>
-                  </div>
-                ))}
-              </div>
-            </details>
-          ))}
-        </details>
-      ))}
-    </details>
-  ));
-}
 function CurveTable({ rows }: { rows: TreeRow[] }) {
   const { translate: t } = useI18n();
   return (
@@ -141,7 +94,7 @@ function CurveTable({ rows }: { rows: TreeRow[] }) {
   );
 }
 export function WellTree({ owner }: { owner: string }) {
-  const { translate: t, message, number } = useI18n();
+  const { translate: t, message, number, date } = useI18n();
   const [index, setIndex] = useState(emptyIndex),
     [local, setLocal] = useState<FileMap>({}),
     [remote, setRemote] = useState<FileMap>({});
@@ -153,8 +106,7 @@ export function WellTree({ owner }: { owner: string }) {
     [branchError, setBranchError] = useState(""),
     [importErrors, setImportErrors] = useState<string[]>([]),
     [retry, setRetry] = useState(0);
-  const root = useRef<HTMLDivElement>(null),
-    hydrated = useHydrated(),
+  const hydrated = useHydrated(),
     key = "well-model/" + owner;
   useEffect(() => {
     let live = true;
@@ -290,153 +242,204 @@ export function WellTree({ owner }: { owner: string }) {
     [t("Frames"), frames.length],
     [t("Curvas"), frames.reduce((s, f) => s + f.curves.length, 0)],
   ] as const;
+  const counts: Counts = counters.map(([label, value], i) => [
+    label,
+    i > 1 && rows.length < chosen.length ? "…" : number(value),
+  ]);
   const related = [
     {
+      id: "interpretations",
       title: t("Interpretações"),
+      icon: Activity,
       items: index.interpretations
         .filter((a) => hashes.has(a.hash))
-        .map((a) => a.name),
+        .map((a) => ({ name: a.name, hash: a.hash, time: a.updated_at })),
     },
     {
+      id: "reports",
       title: t("Relatórios"),
+      icon: ClipboardList,
       items: index.reports
         .filter((a) => hashes.has(a.source_hash))
-        .map((a) => a.title),
+        .map((a) => ({
+          name: a.title,
+          hash: a.source_hash,
+          time: a.created_at,
+        })),
     },
   ];
-  function expand(open: boolean) {
-    root.current?.querySelectorAll("details").forEach((node) => {
-      node.open = open;
-    });
-  }
+  const wellName = wells.get(current) || t("Poço não informado");
   return (
-    <div className="standard-page well-model">
-      <header className="model-title">
-        <div>
-          <h1>{t("Modelo de dados do poço")}</h1>
-          <p>{t("Explore a origem de cada curva no arquivo DLIS.")}</p>
-        </div>
-        <label className="button model-import">
-          {t("Adicionar DLIS ou modelo JSON")}
-          <input
-            type="file"
-            accept=".dlis,.json"
-            multiple
-            disabled={!hydrated || initial || busy}
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              void addFiles(files);
-            }}
-          />
-        </label>
-      </header>
-      {(initial || busy) && <p role="status">{t("Carregando…")}</p>}
-      {importErrors.map((v, i) => (
-        <p role="alert" key={i}>
-          {v}
-        </p>
-      ))}
-      {(branchError || indexError) && (
-        <p role="alert">
-          {message(branchError || indexError)}{" "}
-          <button className="button" onClick={() => setRetry((n) => n + 1)}>
-            {t("Tentar novamente")}
-          </button>
-        </p>
-      )}
-      {!initial && !choices.length && (
-        <p className="panel">
-          {t("Adicione um DLIS ou importe um modelo para explorar seus poços.")}
-        </p>
-      )}
-      {!!choices.length && (
-        <div className="model-layout">
-          <aside className="model-sidebar">
-            <h2>
-              <Database size={18} />
-              {t("Poços")}
-            </h2>
-            {choices.map((k) => (
-              <button
-                key={k}
-                aria-pressed={current === k}
-                onClick={() => setSelected(k)}
+    <div className="well-model">
+      <nav className="model-rail" aria-label={t("Modelo de dados do poço")}>
+        <a href="#well-summary">
+          <Database size={16} />
+          {t("Poços")}
+        </a>
+        <Link href="/#catalog" prefetch={false}>
+          <FolderOpen size={16} />
+          {t("Arquivos")}
+        </Link>
+        {related.map(({ id, title, icon: Icon }) => (
+          <a key={id} href={"#" + id}>
+            <Icon size={16} />
+            {title}
+          </a>
+        ))}
+      </nav>
+      <div className="model-workspace" id="well-summary">
+        <nav className="model-crumb" aria-label={t("Caminho de navegação")}>
+          <Link href="/#catalog" prefetch={false}>{t("Biblioteca")}</Link>
+          <ChevronRight size={12} />
+          <span>{t("Poços")}</span>
+          {current && (
+            <>
+              <ChevronRight size={12} />
+              <strong>{wellName}</strong>
+            </>
+          )}
+        </nav>
+        <header className="model-title">
+          <div>
+            <h1>
+              <Layers3 size={28} />
+              {t("Modelo de dados do poço")}
+            </h1>
+            <p>{t("Explore a origem de cada curva no arquivo DLIS.")}</p>
+          </div>
+          <label className="button model-import">
+            <Upload size={15} />
+            {t("Adicionar DLIS ou modelo JSON")}
+            <input
+              type="file"
+              accept=".dlis,.json"
+              multiple
+              disabled={!hydrated || initial || busy}
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                void addFiles(files);
+              }}
+            />
+          </label>
+        </header>
+        {(initial || busy) && <p role="status">{t("Carregando…")}</p>}
+        {importErrors.map((v, i) => (
+          <p role="alert" key={i}>
+            {v}
+          </p>
+        ))}
+        {(branchError || indexError) && (
+          <p role="alert">
+            {message(branchError || indexError)}{" "}
+            <button className="button" onClick={() => setRetry((n) => n + 1)}>
+              {t("Tentar novamente")}
+            </button>
+          </p>
+        )}
+        {!initial && !choices.length && (
+          <p className="panel">
+            {t(
+              "Adicione um DLIS ou importe um modelo para explorar seus poços.",
+            )}
+          </p>
+        )}
+        {!!choices.length && (
+          <>
+            <div className="model-summary">
+              <label htmlFor="model-well">{t("Poço")}</label>
+              <select
+                id="model-well"
+                value={current}
+                onChange={(e) => setSelected(e.target.value)}
               >
-                <FolderTree size={16} />
-                {wells.get(k) || "—"}
-              </button>
-            ))}
-          </aside>
-          <div className="model-body">
-            <h2>{wells.get(current) || "—"}</h2>
-            <div className="model-stats">
-              {counters.map(([title, value], i) => (
-                <div key={title}>
-                  <strong>
-                    {i > 1 && rows.length < chosen.length ? "…" : number(value)}
-                  </strong>
-                  <span>{title}</span>
-                </div>
-              ))}
+                {choices.map((k) => (
+                  <option key={k} value={k}>
+                    {wells.get(k) || t("Poço não informado")}
+                  </option>
+                ))}
+              </select>
+              <dl>
+                {counts.map(([label, n]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{n}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-            <div className="model-actions">
-              <button
-                className="button"
-                aria-pressed={!table}
-                onClick={() => setTable(false)}
-              >
+            <div className="model-tabs">
+              <button aria-pressed={!table} onClick={() => setTable(false)}>
                 <Network size={16} />
                 {t("Relações")}
               </button>
-              <button
-                className="button"
-                aria-pressed={table}
-                onClick={() => setTable(true)}
-              >
+              <button aria-pressed={table} onClick={() => setTable(true)}>
                 <Table2 size={16} />
                 {t("Tabela de curvas")}
               </button>
-              {!table && (
-                <>
-                  <button className="button" onClick={() => expand(true)}>
-                    {t("Expandir tudo")}
-                  </button>
-                  <button className="button" onClick={() => expand(false)}>
-                    {t("Recolher tudo")}
-                  </button>
-                </>
-              )}
             </div>
-            <div ref={root} key={current} className="model-relations">
+            <section
+              key={current}
+              className="model-relations"
+              aria-label={table ? t("Tabela de curvas") : t("Árvore de poços")}
+            >
               {rows.length < chosen.length && !branchError && (
                 <p role="status">{t("Carregando…")}</p>
               )}
               {table ? (
                 <CurveTable rows={rows} />
               ) : (
-                <Relationships rows={rows} />
+                <Relationships
+                  rows={rows}
+                  well={wellName}
+                  counts={counts}
+                  related={related.map((r) => [
+                    r.title,
+                    number(r.items.length),
+                  ])}
+                />
               )}
-            </div>
-            <div className="model-related">
-              {related.map(({ title, items }) => (
-                <section key={title}>
-                  <h3>{title}</h3>
-                  {items.length ? (
-                    <ul>
-                      {items.map((v, i) => (
-                        <li key={i}>{v}</li>
+            </section>
+          </>
+        )}
+        <div className="model-related">
+          {related.map(({ id, title, icon: Icon, items }) => (
+            <section key={id} id={id}>
+              <h2>
+                <Icon size={17} />
+                {title}
+                <span>{number(items.length)}</span>
+              </h2>
+              {items.length ? (
+                <div className="model-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t("Nome")}</th>
+                        <th>{t("Arquivo")}</th>
+                        <th>{t("Data")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((item, i) => (
+                        <tr key={i}>
+                          <td>{item.name}</td>
+                          <td>
+                            {chosen.find((b) => b.hash === item.hash)?.name}
+                          </td>
+                          <td>{item.time ? date(item.time) : "—"}</td>
+                        </tr>
                       ))}
-                    </ul>
-                  ) : (
-                    <p>{t("Nenhum registro vinculado a estes arquivos.")}</p>
-                  )}
-                </section>
-              ))}
-            </div>
-          </div>
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>{t("Nenhum registro vinculado a estes arquivos.")}</p>
+              )}
+            </section>
+          ))}
         </div>
-      )}
+      </div>
     </div>
   );
 }

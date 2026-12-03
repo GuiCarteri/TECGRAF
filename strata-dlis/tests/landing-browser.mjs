@@ -43,11 +43,9 @@ export async function testLanding(page, base, directory) {
       locale,
     );
     for (const theme of ["light", "dark"]) {
-      await page.locator(".theme-select").selectOption(theme);
-      await page.waitForFunction(
-        (v) => document.documentElement.dataset.theme === v,
-        theme,
-      );
+      await page.emulateMedia({colorScheme:theme, reducedMotion:"reduce"});
+      assert.equal(await page.locator("header .theme-select").count(),0);
+      await page.waitForFunction(v=>matchMedia("(prefers-color-scheme: "+v+")").matches,theme);
       if (directory) {
         await page.evaluate(() =>
           window.scrollTo({ top: 0, behavior: "instant" }),

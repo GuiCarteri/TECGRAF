@@ -1852,24 +1852,10 @@ html[lang="zh-CN"] body { font-family: Inter, "Noto Sans SC", "Microsoft YaHei",
   gap: 6px;
   flex-shrink: 0;
 }
-.language-selector .language-apply {
-  border: 1px solid #cad6dc;
-  border-radius: 6px;
-  padding: 7px 9px;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-.language-selector .language-apply:hover {
-  background: #244b5d;
-  color: #fff;
-}
-@media (max-width: 700px) {
-  .language-selector { gap: 4px; }
-  .language-selector .language-apply { padding: 6px; font-size: 11px; }
-}
+.locale-fallback { position: relative; }
+.locale-fallback summary { padding: 6px 9px; border: 1px solid #cad6dc; border-radius: 6px; cursor: pointer; }
+.locale-fallback form { display: grid; position: absolute; z-index: 5; padding: 5px; background: var(--card); color: var(--foreground); border: 1px solid var(--border); }
+.locale-fallback button { padding: 5px 10px; text-align: start; }
 
 .analytics-toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-foreground); }
 .analytics-panels, .analytics-stats { display: grid; gap: 1rem; }

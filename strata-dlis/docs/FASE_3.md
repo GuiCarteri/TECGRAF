@@ -3,10 +3,10 @@
 ## Experimentar a interface
 
 1. Execute `npm run dev` na raiz de `feat/redesign-dlis` e abra a porta 5173. Execute `npm run seed` em outro terminal para incluir os exemplos sintéticos.
-2. No cabeçalho, escolha um idioma e uma aparência. No tema automático, altere a aparência do sistema com a página aberta. Na primeira visita, o STRATA escolhe um dos idiomas disponíveis usando a preferência do navegador. A escolha manual tem prioridade.
-3. Abra a paleta com a lupa, **Ctrl+K** ou **⌘K**. Digite parte do nome de um poço da biblioteca, de uma página, de um tema ou de um idioma. Use ↑ e ↓ para selecionar, Enter para executar e Esc para fechar. O visualizador solicita login aos visitantes.
-4. Entre em uma conta, escolha o tema escuro e abra a mesma conta em outro navegador. O servidor lê a preferência da conta antes de enviar a página. No modo visitante, a escolha vale para aquele navegador.
-5. Com um DLIS aberto, troque o idioma e o tema. Confira o valor do ponto, a anotação e o canal selecionado. As unidades e os valores exportados têm origem no DLIS. A interface apresenta números e datas conforme o idioma.
+2. Escolha um idioma no cabeçalho. A página muda de idioma assim que você seleciona a opção. Em **Minha conta → Ajustes da conta → Aparência**, escolha o tema. No tema automático, altere a aparência do sistema com a página aberta. Na primeira visita, o STRATA escolhe um dos idiomas disponíveis usando a preferência do navegador. A escolha manual tem prioridade.
+3. Abra a paleta com a lupa, **Ctrl+K** ou **⌘K**. Digite parte do nome de um poço da biblioteca, de uma página, dos ajustes de tema ou de um idioma. Use ↑ e ↓ para selecionar, Enter para executar e Esc para fechar. O visualizador solicita login aos visitantes.
+4. Entre em uma conta, escolha o tema escuro e abra a mesma conta em outro navegador. O servidor lê a preferência da conta antes de enviar a página. Na primeira visita como convidado, a aparência acompanha o sistema.
+5. Com um DLIS aberto, troque o idioma. Para testar o tema no mesmo perfil, use o modo automático e alterne a aparência do sistema. Confira o valor do ponto, a anotação e o canal selecionado. As unidades e os valores exportados têm origem no DLIS. A interface apresenta números e datas conforme o idioma.
 
 ## Evidências no Chromium
 

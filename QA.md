@@ -32,7 +32,7 @@ O maior DLIS disponibilizado tinha 98.426.012 bytes. O ensaio com arquivo real d
 
 ## Árvore de poços
 
-Em **Biblioteca pública → Árvore de poços**, entre na conta e selecione o poço. A tela exibe a hierarquia de arquivos, arquivos lógicos, frames e canais, com alternância para tabela. **Adicionar DLIS ou modelo JSON** importa metadados no navegador. A mesma conta pode reabri-los nesse navegador. A árvore também lista publicações públicas aprovadas e os arquivos da própria conta.
+Em **Biblioteca pública → Árvore de poços**, entre na conta e selecione o poço. A aba **Relações** conecta poço, arquivos, arquivos lógicos, frames e curvas em cinco colunas. O seletor de poço, a tabela de curvas e os painéis de interpretações e relatórios usam os mesmos arquivos. No celular, deslize o diagrama para ver as colunas à direita. **Adicionar DLIS ou modelo JSON** importa metadados no navegador. A mesma conta pode reabri-los nesse navegador. A árvore também lista publicações públicas aprovadas e os arquivos da própria conta.
 
 A suíte `test:phase2` verifica um arquivo publicado, um arquivo local, a unidade da curva, recolhimento e expansão, deduplicação e persistência. Para comparar os arquivos originais com uma leitura independente, execute em `strata-dlis` com Python 3.11+ e `dlisio` instalado:
 
