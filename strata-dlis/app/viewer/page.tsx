@@ -1,6 +1,7 @@
 import { Shell } from "@/components/strata/shell";
 import { Viewer } from "@/components/strata/viewer";
 import { requireIdentity } from "@/lib/server/session";
+import {profileForIdentity} from "@/lib/server/auth";
 export const dynamic = "force-dynamic";
 export default async function Page({
   searchParams,
@@ -8,15 +9,7 @@ export default async function Page({
   searchParams: Promise<Record<string, string>>;
 }) {
   const p = await searchParams;
-  return (
-    <Shell active="viewer">
-      <Protected params={p} />
-    </Shell>
-  );
-}
-async function Protected({ params }: { params: Record<string, string> }) {
-  const next =
-    "/viewer" + (params.file ? "?file=" + encodeURIComponent(params.file) : "");
-  await requireIdentity(next);
-  return <Viewer {...params} />;
+  const next = "/viewer" + (p.file ? "?file=" + encodeURIComponent(p.file) : "");
+  const user=await profileForIdentity(await requireIdentity(next));
+  return <Shell active="viewer" initialUser={user}><Viewer owner={user.id} key={p.file||"local"} file={p.file}/></Shell>;
 }

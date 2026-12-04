@@ -75,15 +75,7 @@ try {
     await language(locale);
     assert.match(doc.cookie, new RegExp(`strata_locale=${locale}`));
   }
-  const apply = new window.Event("submit", { bubbles: true, cancelable: true });
-  await act(async () => {
-    doc.querySelector(".language-selector").dispatchEvent(apply);
-  });
-  assert.equal(
-    apply.defaultPrevented,
-    true,
-    "Apply must preserve local file/form state without navigation",
-  );
+  assert.equal(doc.querySelector(".language-selector button"), null);
   await act(async () => {
     doc
       .querySelector("form.stack")
@@ -110,28 +102,38 @@ try {
   });
   await language("en");
   assert.equal(window.location.href, "https://strata.test/login");
-  window.fetch = async () => ({
-    ok: true,
-    json: async () => ({
-      files: [
-        {
-          id: "a",
-          collection: "Volve",
-          size: 1024,
-          types: ["CBL"],
-          original_name: "alpha.dlis",
-        },
-        {
-          id: "b",
-          collection: "ANP",
-          size: 2048,
-          types: ["USIT"],
-          original_name: "beta.dlis",
-        },
-      ],
-    }),
-  });
+  const pendingCatalog = Promise.withResolvers();
+  let catalogCalls = 0;
+  window.fetch = async () => {
+    catalogCalls++;
+    await pendingCatalog.promise;
+    return {
+      ok: true,
+      json: async () => ({
+        files: [
+          {
+            id: "a",
+            collection: "Volve",
+            size: 1024,
+            types: ["CBL"],
+            original_name: "alpha.dlis",
+          },
+          {
+            id: "b",
+            collection: "ANP",
+            size: 2048,
+            types: ["USIT"],
+            original_name: "beta.dlis",
+          },
+        ],
+      }),
+    };
+  };
   await window.strataTest.mountLibrary();
+  await act(async () => window.dispatchEvent(new window.Event("focus")));
+  assert.equal(catalogCalls, 1);
+  await act(async () => pendingCatalog.resolve());
+  assert.equal(doc.querySelector(".loading-panels"), null);
   await act(async () => doc.querySelector(".analytics-toggle").click());
   const dashboard = () => doc.querySelector(".catalog-analytics");
   assert.equal(dashboard().querySelector("dd").textContent, "2");
@@ -178,7 +180,7 @@ try {
   );
   window.strataTest.unmount();
   console.log(
-    "PASS: React language changes, Apply without reload, preserved inputs, login submission/errors and blocked-cookie handling (DOM emulation)",
+    "PASS: React language changes, immediate selection without reload, preserved inputs, login submission/errors and blocked-cookie handling (DOM emulation)",
   );
 } finally {
   for (const channel of channels) {

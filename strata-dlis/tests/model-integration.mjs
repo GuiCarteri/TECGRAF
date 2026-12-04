@@ -49,6 +49,16 @@ export async function testDataModel({ call, db, storage }) {
   assert.equal((await call("reports","POST",input,"other")).status,404);
   const report=await call("reports","POST",input,"reader");
   assert.equal(report.status,200,JSON.stringify(report.data));
+  const tree=await call("well-tree","GET",undefined,"reader");
+  assert.equal(tree.status,200);
+  assert.equal(tree.data.branches.filter(b=>b.wellId===well.data.id).length,2);
+  assert.ok(tree.data.interpretations.some(a=>a.hash===sourceHash));
+  assert.ok(tree.data.reports.some(r=>r.source_hash===sourceHash));
+  assert.equal((await call("well-tree")).status,401);
+  const otherTree=(await call("well-tree","GET",undefined,"other")).data;
+  assert.ok(!otherTree.branches.some(b=>b.hash===sourceHash||b.wellId===well.data.id));
+  assert.ok(!otherTree.reports.some(r=>r.source_hash===sourceHash));
+  assert.ok(!otherTree.interpretations.some(a=>a.hash===sourceHash));
   const getReport=()=>call("reports/"+report.data.id,"GET",undefined,"reader");
   const original=(await getReport()).data.report;
   assert.equal(original.source_hash,sourceHash);

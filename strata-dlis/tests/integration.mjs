@@ -132,7 +132,7 @@ async function call(
     if (pair.slice(i + 1)) jar.set(pair.slice(0, i), pair.slice(i + 1));
     else jar.delete(pair.slice(0, i));
   }
-  return { status: response.status, data: await response.json(), response };
+  return { status: response.status, data: await response.json().catch(() => null), response };
 }
 try {
   const db = await mf.getD1Database("DB");
@@ -384,7 +384,7 @@ try {
   await storage.put("dlis/" + duplicateId, duplicateBytes);
   const completed = await call("uploads/" + duplicateId + "/complete", "POST", {
     authorized: true, confirmed: true, collection: "Test", company: "Test",
-    metadata: { version: "V1.00", logicalFiles: [] }, parts: [{ partNumber: 1, etag: "fixture" }],
+    metadata: { version: "V1.00", logicalFiles: [{frames:[{channels:[{name:"GR",kind:"GR"}]}]}] }, parts: [{ partNumber: 1, etag: "fixture" }],
   }, "reader");
   assert.equal(completed.status, 409);
   assert.ok(await storage.head("dlis/" + duplicateId));
@@ -424,6 +424,36 @@ try {
   });
   assert.equal(crossOrigin.status,403);
   console.log("PASS: native login without JS, existing short password, session cookies, safe redirects and CSRF");
+  assert.equal((await call("preferences","POST",{theme:"dark"})).status,401);
+  assert.equal((await call("preferences","POST",{locale:"invalid"},"reader")).status,400);
+  assert.equal((await call("preferences","POST",{theme:"light"},"reader",{Origin:"https://external.test"})).status,403);
+  assert.equal((await call("preferences","POST",{theme:"dark", locale:"es"},"reader")).status,204);
+  assert.equal((await call("preferences","POST",{locale:"en"},"reader")).status,204);
+  assert.equal((await call("preferences","POST",{theme:"light", locale:"pt-BR"},"other")).status,204);
+  for (const [actor,locale,theme] of [["reader","en","dark"],["other","pt-BR","light"]]) {
+    const cookie = [...jars.get(actor)].map(([k,v]) => k+"="+v).join("; ");
+    const html = await (await mf.dispatchFetch("https://strata.test/help",{headers:{Cookie:cookie+"; strata_locale=zh-CN; strata_theme=system"}})).text();
+    assert.match(html,new RegExp('<html[^>]*lang="'+locale+'"'));
+    assert.match(html,new RegExp('<html[^>]*data-theme="'+theme+'"'));
+  }
+  console.log("PASS Preferências por conta no SSR, atualização parcial e isolamento entre duas identidades.");
+  const draftId=randomUUID(), draftRoute="drafts/"+draftId, owner="supabase:reader";
+  const document={format:1,fileName:"synthetic.dlis",hash:"a".repeat(64),title:"Test",notes:"",choices:{},depths:{},extra:[],zoom:null,agc:false,profile:false,points:[],regions:[],calibration:{source:"",reference:"",goodMax:"",badMin:""},display:{accessible:false,cross:true,scales:{},zoom:null,marks:[]}};
+  const draftBody={owner,base:0,mutation:randomUUID(),published:false,document};
+  const share="shared-drafts/"+draftId+"?author="+encodeURIComponent(owner);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"reader")).status,200);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"reader")).status,200);
+  assert.equal((await call(draftRoute,"GET",undefined,"other")).status,404);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"other")).status,403);
+  assert.equal((await call(draftRoute,"GET")).status,401);
+  assert.equal((await call(share)).status,404);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,mutation:randomUUID()},"reader")).status,409);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,base:1,published:true,mutation:randomUUID()},"reader")).status,200);
+  assert.equal((await call(share)).status,200);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,base:2,mutation:randomUUID()},"reader")).status,200);
+  assert.equal((await call(share)).status,404);
+  assert.equal((await call(draftRoute,"GET",undefined,"reader")).data.versions.length,3);
+  console.log("Draft owner isolation, idempotency, history, publishing and revocation passed.");
   await testDataModel({ call, db, storage });
   const oldAccess = jars.get("reader").get("strata_access");
   tokens.delete(oldAccess);
