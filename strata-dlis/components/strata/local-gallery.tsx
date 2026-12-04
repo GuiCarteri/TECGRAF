@@ -1,5 +1,13 @@
 "use client";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useImperativeHandle,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { useI18n } from "@/lib/i18n/provider";
 import { DlisClient } from "@/lib/dlis/client";
 import type { CurveThumbnail } from "@/lib/dlis/types";
@@ -17,6 +25,7 @@ type Item = {
   well?: string;
   trace?: CurveThumbnail | null;
   error?: string;
+  ready?: boolean;
 };
 async function walk(folder: Folder, prefix = "", items: Item[] = []) {
   for await (const handle of folder.values()) {
@@ -51,11 +60,14 @@ async function dropped(entry: FileSystemEntry, items: Item[]) {
     }
   }
 }
+export type LocalGalleryHandle = { select: (files: File[]) => void };
 export function LocalGallery({
   owner,
+  ref,
   onOpen,
 }: {
-  owner: string;
+  owner?: string;
+  ref: Ref<LocalGalleryHandle>;
   onOpen: (file: File) => void;
 }) {
   const { translate: t, message } = useI18n(),
@@ -65,6 +77,7 @@ export function LocalGallery({
     [active, setActive] = useState(false);
   const hydrated = useHydrated(),
     [open, setOpen] = useState(false);
+  const details = useRef<HTMLDetailsElement>(null);
   const version = useRef(0),
     cache = useRef(new Map<string, Item>()),
     busy = useRef(false),
@@ -73,48 +86,55 @@ export function LocalGallery({
     (windowObject as Window & { showDirectoryPicker?: () => Promise<Folder> })
       .showDirectoryPicker;
   async function inspect(files: Item[], generation: number) {
-    const next: Item[] = [];
-    for (const item of files.sort((a, b) => a.path.localeCompare(b.path))) {
-      if (generation !== version.current) return;
-      const known = cache.current.get(item.path);
-      if (
-        known &&
-        known.file.size === item.file.size &&
-        known.file.lastModified === item.file.lastModified
-      )
-        next.push(known);
-      else {
-        try {
-          worker.current = new DlisClient();
-          const m = await worker.current.inspect(item.file);
-          next.push({
-            ...item,
-            well: m.logicalFiles[0]?.origin?.wellName,
-            trace: m.thumbnail,
-          });
-        } catch (e) {
-          next.push({
-            ...item,
-            error: e instanceof Error ? e.message : "UNKNOWN_ERROR",
-          });
-        } finally {
-          if (generation === version.current) {
-            worker.current?.destroy();
-            worker.current = null;
-          }
+    if (generation !== version.current) return;
+    const rows = files
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .map((item) => {
+        const known = cache.current.get(item.path);
+        return known &&
+          known.file.size === item.file.size &&
+          known.file.lastModified === item.file.lastModified
+          ? known
+          : item;
+      });
+    setItems(rows.slice());
+    for (const [index, item] of rows.entries()) {
+      if (item.ready || item.error) continue;
+      try {
+        if (!/\.dlis$/i.test(item.file.name))
+          throw new Error("Selecione um arquivo com extensão .DLIS.");
+        worker.current = new DlisClient();
+        const m = await worker.current.inspect(item.file);
+        rows[index] = {
+          ...item,
+          ready: true,
+          well: m.logicalFiles[0]?.origin?.wellName,
+          trace: m.thumbnail,
+        };
+      } catch (e) {
+        rows[index] = {
+          ...item,
+          error: e instanceof Error ? e.message : "UNKNOWN_ERROR",
+        };
+      } finally {
+        if (generation === version.current) {
+          worker.current?.destroy();
+          worker.current = null;
         }
       }
+      if (generation !== version.current) return;
+      setItems(rows.slice());
     }
-    if (generation === version.current) {
-      cache.current = new Map(next.map((i) => [i.path, i]));
-      setItems(next);
-    }
+    cache.current = new Map(rows.map((item) => [item.path, item]));
   }
   async function scan(source: () => Promise<Item[]>, replace = false) {
     if (busy.current && !replace) return;
     const g = ++version.current;
     worker.current?.destroy();
-    if (replace) cache.current.clear();
+    if (replace) {
+      cache.current.clear();
+      setItems([]);
+    }
     busy.current = true;
     setActive(true);
     setStatus("");
@@ -130,22 +150,50 @@ export function LocalGallery({
       }
     }
   }
+  function inspectSelection(files: File[]) {
+    if (!files.length) return;
+    setFolder(undefined);
+    void scan(
+      async () => files.map((file) => ({ file, path: file.name })),
+      true,
+    );
+  }
+  const attachDetails = useCallback((element: HTMLDetailsElement | null) => {
+    details.current = element;
+    if (element?.open) setOpen(true);
+  }, []);
+  useImperativeHandle(ref, () => ({
+    select(files) {
+      if (details.current) {
+        details.current.open = true;
+        details.current.scrollIntoView?.({ block: "nearest" });
+      }
+      setOpen(true);
+      inspectSelection(files);
+    },
+  }));
   const refresh = useEffectEvent(async (dir: Folder) => {
-    if ((await dir.queryPermission()) === "granted")
+    const generation = version.current;
+    if (
+      (await dir.queryPermission()) === "granted" &&
+      generation === version.current
+    )
       await scan(() => walk(dir));
   });
   useEffect(() => {
-    let live = true;
-    const generation=version;
-    getLocal<Folder>("folder/" + owner)
-      .then((v) => {
-        if (live) setFolder(v);
-      })
-      .catch(() => {});
+    const generation = version;
+    const initial = generation.current;
+    if (owner) {
+      getLocal<Folder>("folder/" + owner)
+        .then((saved) => {
+          if (generation.current === initial) setFolder(saved);
+        })
+        .catch(() => {});
+    }
     return () => {
-      live = false;
       generation.current++;
       worker.current?.destroy();
+      busy.current = false;
     };
   }, [owner]);
   useEffect(() => {
@@ -167,7 +215,7 @@ export function LocalGallery({
       if (!pick) return;
       const dir = reuse && folder ? folder : await pick.call(window);
       if ((await dir.requestPermission()) !== "granted") return;
-      await putLocal("folder/" + owner, dir);
+      if (owner) await putLocal("folder/" + owner, dir).catch(() => {});
       setFolder(dir);
       await scan(() => walk(dir), true);
     } catch (e) {
@@ -175,9 +223,14 @@ export function LocalGallery({
         setStatus(e instanceof Error ? e.message : "UNKNOWN_ERROR");
     }
   }
-  if(!hydrated)return <button className="panel" disabled>{t("Galeria da pasta local")}</button>;
+  const processed = items.filter((item) => item.ready || item.error).length;
   return (
-    <details className="panel" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details
+      className="panel"
+      hidden={!owner && !open}
+      ref={attachDetails}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary>{t("Galeria da pasta local")}</summary>
       {open && (
         <div
@@ -223,33 +276,35 @@ export function LocalGallery({
               accept=".dlis"
               onChange={(e) => {
                 const files = Array.from(e.target.files ?? []);
-                setFolder(undefined);
-                void scan(
-                  async () => files.map((file) => ({ file, path: file.name })),
-                  true,
-                );
+                e.target.value = "";
+                inspectSelection(files);
               }}
             />
           </label>
           <p role="status">
             {active
-              ? t("Carregando…")
+              ? t("Verificados: {done} de {total}", {
+                  done: processed,
+                  total: items.length,
+                })
               : status
                 ? message(status)
                 : items.length + " DLIS"}
           </p>
           <div className="files-grid">
-            {items.map((i) => (
-              <article className="file-card" key={i.path}>
+            {items.map((i, index) => (
+              <article className="file-card" key={i.path + ":" + index}>
                 {i.trace && <Thumbnail trace={i.trace} />}
                 <strong>{i.well || i.file.name}</strong>
                 <small>{i.path}</small>
                 {i.error ? (
                   <p>{message(i.error)}</p>
-                ) : (
+                ) : i.ready ? (
                   <button className="button" onClick={() => onOpen(i.file)}>
                     {t("Abrir visualizador")}
                   </button>
+                ) : (
+                  <span>{t("Aguardando leitura")}</span>
                 )}
               </article>
             ))}

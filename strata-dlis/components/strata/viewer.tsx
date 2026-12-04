@@ -76,7 +76,7 @@ import { validateRegions, type Region } from "@/lib/dlis/regions";
 import { TrackCanvas } from "./track-canvas";
 import { TrackTools } from "./track-tools";
 import { DraftEditor } from "./draft-editor";
-import { LocalGallery } from "./local-gallery";
+import { LocalGallery, type LocalGalleryHandle } from "./local-gallery";
 import { defaultDisplay, type DraftDocument } from "@/lib/draft-document";
 import { ProfileWorkspace } from "./profile-workspace";
 import {
@@ -118,6 +118,7 @@ export function Viewer({
   owner?: string;
 }) {
   const galleryFiles = useRef(new WeakSet<File>());
+  const gallery = useRef<LocalGalleryHandle>(null);
   const [display, setDisplay] = useState(defaultDisplay),
     [restored, setRestored] = useState(0);
   const { translate, message, locale, number } = useI18n();
@@ -434,10 +435,14 @@ export function Viewer({
       stopped = true;
     };
   }, [syncEnabled, meta, message]);
+  function openSelection(files: File[]) {
+    if (files.length > 1) gallery.current?.select(files);
+    else if (files.length === 1) requestFile(files[0]);
+  }
   function takeSelection(element: HTMLInputElement) {
-    const file = element.files?.[0];
+    const files = Array.from(element.files ?? []);
     element.value = "";
-    requestFile(file);
+    openSelection(files);
   }
   const resumeSelection = useEffectEvent(() => {
     if (input.current?.files?.length) takeSelection(input.current);
@@ -634,16 +639,15 @@ export function Viewer({
   );
   return (
     <div className={"viewer-page" + (profileOpen ? " showing-profile" : "")}>
-      {owner && (
-        <LocalGallery
-          owner={owner}
-          onOpen={(f) => {
-            galleryFiles.current.add(f);
-            setSyncEnabled(false);
-            requestFile(f);
-          }}
-        />
-      )}
+      <LocalGallery
+        ref={gallery}
+        owner={owner}
+        onOpen={(f) => {
+          galleryFiles.current.add(f);
+          setSyncEnabled(false);
+          requestFile(f);
+        }}
+      />
       {owner && file && meta && !busy && (
         <details className="panel">
           <summary>{translate("Meus rascunhos")}</summary>
@@ -724,6 +728,7 @@ export function Viewer({
             aria-label={translate("Selecionar arquivo DLIS")}
             tabIndex={-1}
             accept=".dlis,.DLIS"
+            multiple
             hidden
             onChange={(e) => takeSelection(e.currentTarget)}
           />
@@ -772,13 +777,13 @@ export function Viewer({
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
-              requestFile(e.dataTransfer.files[0]);
+              openSelection(Array.from(e.dataTransfer.files));
             }}
           >
             <ScanLine size={40} />
             <h2>{translate("Seu arquivo. Cada amostra.")}</h2>
             <p>
-              {translate("Arraste um DLIS RP66 V1 ou selecione no computador.")}
+              {translate("Selecione ou arraste arquivos DLIS. Se escolher vários, abra o perfil desejado na galeria.")}
             </p>
             <label
               className="button primary"

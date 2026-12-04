@@ -6,7 +6,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import type { DecodedFrame } from "../lib/dlis/types";
 let dlis: DLISFile | null = null;
 self.onmessage = async ({ data }) => {
-  const { id, type, buffer, logicalFileIndex, frameKey, channels } = data;
+  const { id, type, logicalFileIndex, frameKey, channels } = data;
   try {
     if (type === "inspect") {
       const file: File = data.file;
@@ -51,6 +51,7 @@ self.onmessage = async ({ data }) => {
         id,
         progress: "Verificando integridade do arquivo…",
       });
+      const buffer = await (data.file as File).arrayBuffer();
       validateHeader(buffer);
       const hash = await sha256(buffer);
       self.postMessage({

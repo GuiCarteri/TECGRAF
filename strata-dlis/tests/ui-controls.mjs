@@ -102,28 +102,38 @@ try {
   });
   await language("en");
   assert.equal(window.location.href, "https://strata.test/login");
-  window.fetch = async () => ({
-    ok: true,
-    json: async () => ({
-      files: [
-        {
-          id: "a",
-          collection: "Volve",
-          size: 1024,
-          types: ["CBL"],
-          original_name: "alpha.dlis",
-        },
-        {
-          id: "b",
-          collection: "ANP",
-          size: 2048,
-          types: ["USIT"],
-          original_name: "beta.dlis",
-        },
-      ],
-    }),
-  });
+  const pendingCatalog = Promise.withResolvers();
+  let catalogCalls = 0;
+  window.fetch = async () => {
+    catalogCalls++;
+    await pendingCatalog.promise;
+    return {
+      ok: true,
+      json: async () => ({
+        files: [
+          {
+            id: "a",
+            collection: "Volve",
+            size: 1024,
+            types: ["CBL"],
+            original_name: "alpha.dlis",
+          },
+          {
+            id: "b",
+            collection: "ANP",
+            size: 2048,
+            types: ["USIT"],
+            original_name: "beta.dlis",
+          },
+        ],
+      }),
+    };
+  };
   await window.strataTest.mountLibrary();
+  await act(async () => window.dispatchEvent(new window.Event("focus")));
+  assert.equal(catalogCalls, 1);
+  await act(async () => pendingCatalog.resolve());
+  assert.equal(doc.querySelector(".loading-panels"), null);
   await act(async () => doc.querySelector(".analytics-toggle").click());
   const dashboard = () => doc.querySelector(".catalog-analytics");
   assert.equal(dashboard().querySelector("dd").textContent, "2");

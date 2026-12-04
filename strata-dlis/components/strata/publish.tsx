@@ -152,7 +152,7 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
   });
   useEffect(() => { resumeSelection(); }, []);
   function selectFiles(list: FileList | null) {
-    if (!list?.length) return;
+    if (!list?.length || busy) return;
     const [first, ...rest] = Array.from(list);
     setQueue(rest);
     setReports([]);
@@ -209,6 +209,7 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
       staged.current = null;
       setProgress(100);
       setResult(r);
+      setReports((previous) => [...previous, { name: file.name, reason: "Arquivo recebido para revisão." }]);
       setStage(4);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
@@ -299,10 +300,26 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
           </ul>
         </details>
       )}
-      {queue.length > 0 && !busy && (
-        <button className="button" onClick={nextFile}>
-          {translate("Próximo arquivo")} · {queue[0].name} ({queue.length})
-        </button>
+      {queue.length > 0 && (
+        <div className="panel stack">
+          <details>
+            <summary>{translate("Na fila para publicação: {count}", { count: queue.length })}</summary>
+            <ul>{queue.map((queued, index) => <li key={index}>{queued.name}</li>)}</ul>
+          </details>
+          {!busy && (result || (error && !meta)) && (
+            <button className="button" onClick={nextFile}>
+              {translate("Próximo arquivo")} · {queue[0].name}
+            </button>
+          )}
+          {!busy && meta && !result && file && (
+            <button className="button" onClick={() => {
+              if (window.confirm(translate("Pular {name} sem enviar para revisão?", { name: file.name }))) {
+                setReports((previous) => [...previous, { name: file.name, reason: "Pulado sem envio." }]);
+                nextFile();
+              }
+            }}>{translate("Pular este arquivo sem enviar")}</button>
+          )}
+        </div>
       )}
       {busy && (
         <div className="notice" role="status">
@@ -340,7 +357,7 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            if (!busy) selectFiles(e.dataTransfer.files);
+            if (!busy && !queue.length) selectFiles(e.dataTransfer.files);
           }}
         >
           <Upload size={35} />
@@ -349,7 +366,7 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
             {translate("RP66 V1 · até 512 MB · nenhuma publicação automática")}
           </p>
           <input
-            disabled={!!busy}
+            disabled={!!busy || queue.length > 0}
             ref={input}
             type="file"
             accept=".dlis,.DLIS"
@@ -564,7 +581,7 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
             <div className="row spaced">
               <button
                 className="button"
-                disabled={!!busy}
+                disabled={!!busy || (stage === 2 && queue.length > 0)}
                 onClick={() => setStage(stage === 3 ? 2 : 1)}
               >
                 {translate("Voltar")}

@@ -659,5 +659,12 @@
   "Mais {count}": "{count} more",
   "Arquivo local": "Local file",
   "{count} curvas": "{count} curves",
-  "Caminho de navegação": "Breadcrumb"
+  "Caminho de navegação": "Breadcrumb",
+  "Selecione ou arraste arquivos DLIS. Se escolher vários, abra o perfil desejado na galeria.": "Select or drop DLIS files. If you choose several, open the log you want from the gallery.",
+  "Verificados: {done} de {total}": "Checked {done} of {total}",
+  "Aguardando leitura": "Waiting to read",
+  "Na fila para publicação: {count}": "Queued for publication: {count}",
+  "Pular {name} sem enviar para revisão?": "Skip {name} without submitting it for review?",
+  "Pular este arquivo sem enviar": "Skip this file without submitting",
+  "Pulado sem envio.": "Skipped without submitting."
 }

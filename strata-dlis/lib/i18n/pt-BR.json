@@ -659,5 +659,12 @@
   "Mais {count}": "Mais {count}",
   "Arquivo local": "Arquivo local",
   "{count} curvas": "{count} curvas",
-  "Caminho de navegação": "Caminho de navegação"
+  "Caminho de navegação": "Caminho de navegação",
+  "Selecione ou arraste arquivos DLIS. Se escolher vários, abra o perfil desejado na galeria.": "Selecione ou arraste arquivos DLIS. Se escolher vários, abra o perfil desejado na galeria.",
+  "Verificados: {done} de {total}": "Verificados: {done} de {total}",
+  "Aguardando leitura": "Aguardando leitura",
+  "Na fila para publicação: {count}": "Na fila para publicação: {count}",
+  "Pular {name} sem enviar para revisão?": "Pular {name} sem enviar para revisão?",
+  "Pular este arquivo sem enviar": "Pular este arquivo sem enviar",
+  "Pulado sem envio.": "Pulado sem envio."
 }

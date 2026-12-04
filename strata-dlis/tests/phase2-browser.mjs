@@ -307,11 +307,15 @@ try {
   }
   const viewerTab=await ctx.newPage();
   await viewerTab.goto(base+"/viewer");
-  await viewerTab.locator("summary").filter({hasText:"Galeria da pasta local"}).click();
-  const gallery=viewerTab.locator("details").filter({has:viewerTab.getByText("Galeria da pasta local",{exact:true})}).first();
+  const gallery = viewerTab.locator("details").filter({has: viewerTab.getByText("Galeria da pasta local", {exact: true})}).first();
   const writes=[];
   viewerTab.on("request",r=>{if(["POST","PUT"].includes(r.method())&&r.url().includes("/api/"))writes.push(r.url());});
-  await gallery.locator('input[type=file]').setInputFiles({name:"local-only.dlis",mimeType:"application/octet-stream",buffer:bytes});
+  await viewerTab.locator("#viewer-file").setInputFiles([
+    {name:"broken.dlis", mimeType:"application/octet-stream", buffer:Buffer.alloc(86)},
+    {name:"local-only.dlis", mimeType:"application/octet-stream", buffer:bytes},
+  ]);
+  await gallery.getByText("broken.dlis", {exact:true}).first().waitFor();
+  assert.equal(await gallery.locator(".file-card").count(), 2);
   await gallery.locator(".curve-thumbnail").waitFor();
   await gallery.getByRole("button",{name:"Abrir visualizador"}).click();
   await viewerTab.locator("summary").filter({hasText:"Meus rascunhos"}).click();
@@ -343,6 +347,7 @@ try {
       mimeType: "application/octet-stream",
       buffer: bytes,
     },
+    { name: "seguinte.dlis", mimeType: "application/octet-stream", buffer: bytes },
   ]);
   await page.getByText(/incompleto\.dlis · /).waitFor();
   await page.getByRole("button", { name: /Próximo arquivo/ }).click();
@@ -351,6 +356,8 @@ try {
     await page.getByLabel("Nome do poço", { exact: true }).inputValue(),
     expectedWell,
   );
+  assert.equal(await page.getByRole("button", {name: /Próximo arquivo/}).count(), 0);
+  await page.getByRole("button", {name: "Pular este arquivo sem enviar"}).waitFor();
   await page.getByLabel(/Coleção \/ fonte/).fill("Ensaios sintéticos");
   await page.getByRole("checkbox").nth(0).click();
   await page.getByRole("checkbox").nth(1).click();

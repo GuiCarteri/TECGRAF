@@ -659,5 +659,12 @@
   "Mais {count}": "另有 {count} 项",
   "Arquivo local": "本地文件",
   "{count} curvas": "{count} 条曲线",
-  "Caminho de navegação": "导航路径"
+  "Caminho de navegação": "导航路径",
+  "Selecione ou arraste arquivos DLIS. Se escolher vários, abra o perfil desejado na galeria.": "选择或拖入 DLIS 文件。选择多个文件时，请从图库中打开所需的测井曲线。",
+  "Verificados: {done} de {total}": "已检查 {done}/{total}",
+  "Aguardando leitura": "等待读取",
+  "Na fila para publicação: {count}": "等待发布：{count}",
+  "Pular {name} sem enviar para revisão?": "跳过 {name} 而不提交审核？",
+  "Pular este arquivo sem enviar": "跳过此文件而不提交",
+  "Pulado sem envio.": "已跳过，未提交。"
 }

@@ -63,21 +63,31 @@ export function Library({landing=false}:{landing?:boolean}={}) {
     setRetry((n) => n + 1);
   };
   useEffect(() => {
-    let active = true,
-      latest = 0;
+    const lifecycle = new AbortController();
+    let inFlight = false;
+    let invalidated = false;
     const refresh = async () => {
-      const request = ++latest;
+      if (inFlight || lifecycle.signal.aborted) return;
+      inFlight = true;
       try {
-        const items = readCatalogFiles(await api("files"));
-        if (active && latest === request) {
+        const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(60000)]);
+        const items = readCatalogFiles(await api("files", { signal }));
+        if (!lifecycle.signal.aborted) {
           setFiles(items);
           setError("");
         }
       } catch (e) {
-        if (active && latest === request)
+        if (!lifecycle.signal.aborted)
           setError(e instanceof Error ? e.message : "NETWORK_ERROR");
       } finally {
-        if (active && latest === request) setLoading(false);
+        inFlight = false;
+        if (!lifecycle.signal.aborted) {
+          setLoading(false);
+          if (invalidated) {
+            invalidated = false;
+            void refresh();
+          }
+        }
       }
     };
     const visible = () => {
@@ -86,13 +96,16 @@ export function Library({landing=false}:{landing?:boolean}={}) {
     const channel = window.BroadcastChannel
       ? new BroadcastChannel("strata-catalog")
       : null;
-    if (channel) channel.onmessage = refresh;
+    if (channel) channel.onmessage = () => {
+      if (inFlight) invalidated = true;
+      else void refresh();
+    };
     const timer = window.setInterval(visible, 30000);
     window.addEventListener("focus", visible);
     document.addEventListener("visibilitychange", visible);
     void refresh();
     return () => {
-      active = false;
+      lifecycle.abort();
       channel?.close();
       window.clearInterval(timer);
       window.removeEventListener("focus", visible);
