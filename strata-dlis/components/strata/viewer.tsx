@@ -324,9 +324,6 @@ export function Viewer({
     setBusy("Lendo estrutura e metadados do DLIS…");
     setError("");
     parser.current?.destroy();
-    parser.current = new DlisClient((phase) => {
-      if (generation.current === g) setProgress(phase);
-    });
     cache.current.clear();
     selVersions.current = {};
     setTracks({});
@@ -345,6 +342,9 @@ export function Viewer({
     setExtra([]);
     setProfileOpen(null);
     try {
+      parser.current = new DlisClient((phase) => {
+        if (generation.current === g) setProgress(phase);
+      });
       const m = await parser.current.parse(f);
       if (g !== generation.current) return;
       currentMeta.current = m;
@@ -434,6 +434,21 @@ export function Viewer({
       stopped = true;
     };
   }, [syncEnabled, meta, message]);
+  function takeSelection(element: HTMLInputElement) {
+    const file = element.files?.[0];
+    element.value = "";
+    requestFile(file);
+  }
+  const resumeSelection = useEffectEvent(() => {
+    if (input.current?.files?.length) takeSelection(input.current);
+  });
+  useEffect(() => { resumeSelection(); }, []);
+  function activatePicker(event: React.KeyboardEvent<HTMLLabelElement>) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      input.current?.click();
+    }
+  }
   function requestFile(f?: File) {
     if (!f) return;
     if (dirty) {
@@ -703,18 +718,19 @@ export function Viewer({
         </div>
         <div className="row">
           <input
+            id="viewer-file"
             ref={input}
             type="file"
             aria-label={translate("Selecionar arquivo DLIS")}
             tabIndex={-1}
             accept=".dlis,.DLIS"
-            className="sr-only"
-            onChange={(e) => requestFile(e.target.files?.[0])}
+            hidden
+            onChange={(e) => takeSelection(e.currentTarget)}
           />
-          <button className="button" onClick={() => input.current?.click()}>
+          <label className="button" htmlFor="viewer-file" role="button" tabIndex={0} onKeyDown={activatePicker}>
             <Upload size={16} />
             {translate("Abrir DLIS")}
-          </button>
+          </label>
           {file && (
             <button
               className="button"
@@ -764,13 +780,13 @@ export function Viewer({
             <p>
               {translate("Arraste um DLIS RP66 V1 ou selecione no computador.")}
             </p>
-            <button
+            <label
               className="button primary"
-              onClick={() => input.current?.click()}
+              htmlFor="viewer-file" role="button" tabIndex={0} onKeyDown={activatePicker}
             >
               <Upload size={16} />
               {translate("Selecionar arquivo DLIS")}
-            </button>
+            </label>
             <span className="status-label">
               {translate(
                 "O arquivo local é processado no seu navegador. Ele não é publicado.",

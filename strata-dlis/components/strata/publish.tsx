@@ -1,7 +1,6 @@
 "use client";
-import { useHydrated } from "./use-hydrated";
 import { useI18n } from "@/lib/i18n/provider";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useEffectEvent, useRef } from "react";
 import {
   Upload,
   FileCheck2,
@@ -33,7 +32,7 @@ import {
 import { Thumbnail } from "./thumbnail";
 import { Pick } from "./controls";
 export function Publication({ initialUser: user }: { initialUser: UserProfile }) {
-  const hydrated = useHydrated();
+
   const { translate, message, locale, number } = useI18n();
   const [file, setFile] = useState<File | null>(null),
     [meta, setMeta] = useState<InspectedDlis | null>(null),
@@ -100,11 +99,11 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
     }
     setBusy("Lendo metadados e validando os frames…");
     parser.current?.destroy();
-    parser.current = new DlisClient((phase, percent) => {
-      setBusy(phase);
-      setProgress(percent ?? 0);
-    });
     try {
+      parser.current = new DlisClient((phase, percent) => {
+        setBusy(phase);
+        setProgress(percent ?? 0);
+      });
       const m = await parser.current.inspect(f);
       const origins = m.logicalFiles.flatMap((l) =>
         l.origins?.length ? l.origins : l.origin ? [l.origin] : [],
@@ -144,6 +143,14 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
     setError(reason);
     setReports((prev) => [...prev, { name: f.name, reason }]);
   }
+  function takeSelection(element: HTMLInputElement) {
+    selectFiles(element.files);
+    element.value = "";
+  }
+  const resumeSelection = useEffectEvent(() => {
+    if (input.current?.files?.length) takeSelection(input.current);
+  });
+  useEffect(() => { resumeSelection(); }, []);
   function selectFiles(list: FileList | null) {
     if (!list?.length) return;
     const [first, ...rest] = Array.from(list);
@@ -333,21 +340,21 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            if (hydrated && !busy) selectFiles(e.dataTransfer.files);
+            if (!busy) selectFiles(e.dataTransfer.files);
           }}
         >
           <Upload size={35} />
-          <strong>{hydrated ? translate("Selecione seu arquivo DLIS") : translate("Carregando…")}</strong>
+          <strong>{translate("Selecione seu arquivo DLIS")}</strong>
           <p>
             {translate("RP66 V1 · até 512 MB · nenhuma publicação automática")}
           </p>
           <input
-            disabled={!hydrated || !!busy}
+            disabled={!!busy}
             ref={input}
             type="file"
             accept=".dlis,.DLIS"
             multiple
-            onChange={(e) => selectFiles(e.target.files)}
+            onChange={(e) => takeSelection(e.currentTarget)}
           />
         </label>
       ) : (

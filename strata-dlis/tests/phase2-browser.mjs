@@ -284,6 +284,27 @@ try {
     wellName: expectedWell,
     catalogDetails: true,
   });
+  // A escolha deve sobreviver ao intervalo entre o HTML inicial e o início do React.
+  const early = await ctx.newPage();
+  const gate = Promise.withResolvers();
+  await early.route("**/*", async route => {
+    if (route.request().resourceType() === "script") await gate.promise;
+    await route.continue();
+  });
+  try {
+    await early.goto(base + "/viewer", { waitUntil: "commit" });
+    const [chooser] = await Promise.all([
+      early.waitForEvent("filechooser"),
+      early.locator('label[for="viewer-file"]').last().click(),
+    ]);
+    await chooser.setFiles({name:"early.dlis", mimeType:"application/octet-stream", buffer:bytes});
+    gate.resolve();
+    await early.locator(".track-plot canvas").first().waitFor();
+    console.log("PASS seleção de arquivo antes da hidratação e leitura após o início do React.");
+  } finally {
+    gate.resolve();
+    await early.close();
+  }
   const viewerTab=await ctx.newPage();
   await viewerTab.goto(base+"/viewer");
   await viewerTab.locator("summary").filter({hasText:"Galeria da pasta local"}).click();
@@ -307,7 +328,11 @@ try {
   assert.ok(synced.drafts.some(d=>d.document.notes==="Nota offline"));
   await viewerTab.close();
   console.log("PASS galeria local sem envio, abertura no visualizador, rascunho offline e sincronização.");
-  await page.locator("input[type=file]").setInputFiles([
+  const [uploadChooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByText("Selecione seu arquivo DLIS", { exact: true }).click(),
+  ]);
+  await uploadChooser.setFiles([
     {
       name: "incompleto.dlis",
       mimeType: "application/octet-stream",

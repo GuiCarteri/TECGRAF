@@ -34,13 +34,18 @@ try {
     fullPage: true,
   });
   const start = Date.now();
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
+  for (const name of ["Abrir DLIS", "Selecionar arquivo DLIS"]) {
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name, exact: true }).click(),
+    ]);
+    if (name === "Abrir DLIS") await chooser.setFiles([]);
+    else await chooser.setFiles({
       name: "synthetic-scientific.dlis",
       mimeType: "application/octet-stream",
       buffer: makeFixture(),
     });
+  }
   await page.waitForFunction(
     () => document.querySelectorAll(".track-plot canvas").length === 4,
   );
