@@ -20,7 +20,7 @@ export function FrameSelector({ meta, scope, change }: {
         {meta.logicalFiles.map(f => <option key={f.index} value={f.index}>LF {f.index + 1} · {f.id}</option>)}
       </select>
     </label>
-    {lf && <label>Frame
+    {lf && <label>{t("Frame de aquisição")}
       <select value={scope.frame} disabled={!lf.frames.length}
         onChange={event => change({ lf: lf.index, frame: event.target.value })}>
         {lf.frames.map(f => <option key={f.key} value={f.key}>{f.name} · {f.key}</option>)}

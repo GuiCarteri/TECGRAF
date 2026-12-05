@@ -1065,7 +1065,7 @@ export function Viewer({
                       <small>m</small>
                     </div>
                     <div className="depth-axis">
-                      {Array.from({ length: 11 }, (_, i) => (
+                      {Object.values(tracks).some(t => t.index.indices.length) && Array.from({ length: 11 }, (_, i) => (
                         <span key={i} style={{ top: i * 62 }}>
                           {number(from + ((to - from) * i) / 10, {
                             minimumFractionDigits: 2,

@@ -92,7 +92,7 @@ export function FileInspector({ file, meta, scope, point, selected, onSelect, on
           <tr key={i+"-"+j}><td>{s.type}</td><td>{o.name.name}</td><td>{o.attributes.filter(a => a.value?.length).map(a => a.label + " = " + a.value!.map(description).join(", ") + " " + a.units).join(" · ")}</td></tr>))}</tbody></table>
     </Disclosure>}
     <Disclosure title={t("Estrutura do DLIS")}>
-      <Disclosure title="Storage Unit Label"><pre>{JSON.stringify(meta.storageLabel,null,2)}</pre></Disclosure>
+      <Disclosure title={t("Rótulo da unidade de armazenamento (SUL)")}><pre>{JSON.stringify(meta.storageLabel,null,2)}</pre></Disclosure>
       {meta.logicalFiles.map(f => <Disclosure key={f.index} title={"LF " + (f.index+1) + " · " + f.id}><ObjectTree sets={f.objectSets ?? []} /></Disclosure>)}
     </Disclosure>
   </section>;

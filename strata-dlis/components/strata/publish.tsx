@@ -145,7 +145,12 @@ export function Publication({ initialUser: user, initialFile }: { initialUser: U
     }
   }
   const openInitial = useEffectEvent((f: File) => { void read(f); });
-  useEffect(() => { if (initialFile && mayPublish(user.role)) openInitial(initialFile); }, [initialFile, user.role]);
+  useEffect(() => {
+    if (!initialFile || !mayPublish(user.role)) return;
+    let active = true;
+    queueMicrotask(() => { if (active) openInitial(initialFile); });
+    return () => { active = false; };
+  }, [initialFile, user.role]);
   function fileError(f: File, reason: string) {
     setError(reason);
     setReports((prev) => [...prev, { name: f.name, reason }]);

@@ -62,7 +62,7 @@ self.onmessage = async ({ data }) => {
         progress: "Lendo estrutura e metadados do DLIS…",
       });
       dlis = DLISFile.fromBuffer(buffer, { inspectObjects: true });
-      if (!dlis.logicalFiles.some(lf => lf.objectSets.some((set: { objects: unknown[] }) => set.objects.length)))
+      if (!dlis.logicalFiles.some((lf: { objectSets: {objects: unknown[]}[] }) => lf.objectSets.some(set => set.objects.length)))
         throw new Error("Nenhum objeto DLIS reconhecido.");
       const metadata = viewerMetadata(dlis, (n: number, total: number) =>
         self.postMessage({ id, progress: "Lendo estrutura e metadados do DLIS…", percent: 40 + Math.round(58 * n / total) }),

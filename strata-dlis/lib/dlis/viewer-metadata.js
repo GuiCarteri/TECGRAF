@@ -2,7 +2,8 @@ import { extractMetadata, validity } from "./core.js";
 
 // One pass through each numeric frame. The observer retains aggregates only,
 // so measuring a waveform does not allocate a second copy of its samples.
-export function viewerMetadata(parsed, progress = () => {}) {
+/** @param {import("../vendor/dlis-parser/index.js").DLISFile} parsed @param {((done:number,total:number)=>void)} [progress] */
+export function viewerMetadata(parsed, progress) {
   const metadata = extractMetadata(parsed);
   metadata.storageLabel = parsed.sul;
   const total = metadata.logicalFiles.reduce((sum, lf) => sum + lf.frames.length, 0);
@@ -37,7 +38,8 @@ export function viewerMetadata(parsed, progress = () => {}) {
       } catch (error) {
         frame.readError = error.message;
       }
-      progress(++done, total);
+      done++;
+      progress?.(done, total);
     }
   }
   return metadata;
