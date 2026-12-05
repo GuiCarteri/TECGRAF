@@ -162,7 +162,7 @@ export function detectChannel(ch, stride) {
   if (
     stride === 1 &&
     /^(gapi|api)$/i.test(u) &&
-    (/^(GR|SGR|CGR)$/.test(n) || /GAMMA/.test(desc))
+    (/^(GR|SGR|CGR|ECGR|HCGR|HSGR)(?:_.*)?$/.test(n) || /GAMMA/.test(desc))
   )
     return "GR";
   if (

@@ -29,7 +29,7 @@ export function parseEFLR(data) {
 
     const ad = r.u8();
     const attr = {
-      label: '', count: 1, repcode: RC.IDENT, units: '', value: null,
+      invariant: role === 2, label: '', count: 1, repcode: RC.IDENT, units: '', value: null,
     };
     if (ad & 0x10) attr.label   = r.ident();
     if (ad & 0x08) attr.count   = r.uvari();
@@ -66,6 +66,7 @@ export function parseEFLR(data) {
 
     let ai = 0;
     while (!r.eof() && ai < template.length) {
+      if (template[ai].invariant) { ai++; continue; }
       const pk2  = r.peek();
       if (pk2 < 0) break;
       const role2 = (pk2 >> 5) & 0x07;
