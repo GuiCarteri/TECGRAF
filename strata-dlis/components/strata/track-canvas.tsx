@@ -125,10 +125,12 @@ export function TrackCanvas({
           }
           const p = hit(e);
           cancelAnimationFrame(hoverFrame.current);
-          if (p)
+          if (p) {
+            e.currentTarget.title = track.channel.name + " · " + p.value + " " + track.channel.units + " · " + track.depth[p.sample] + " m";
             hoverFrame.current = requestAnimationFrame(() =>
               onHover(p.sample, p.component),
             );
+          } else e.currentTarget.removeAttribute("title");
         }}
         onPointerUp={(e) => {
           if (!drag.current?.moved) {

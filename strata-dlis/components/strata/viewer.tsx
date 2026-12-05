@@ -86,6 +86,7 @@ import {
 } from "@/lib/dlis/profile-curves";
 import { FileInspector } from "./file-inspector";
 import type { SampleHit } from "./original-samples";
+import { timeLimits } from "@/lib/dlis/time-axis";
 import { FrameSelector, type FrameScope } from "./frame-selector";
 import { Waveform } from "./waveform";
 import { PointsTable } from "./points-table";
@@ -1125,20 +1126,10 @@ export function Viewer({
                         {t ? (
                           <>
                             <div className="track-scale">
-                              <span>
-                                {t.stride > 1
-                                  ? translate("Componente 0")
-                                  : number(scaleLimits(t, defaultScale(t))[0], {
-                                      maximumSignificantDigits: 4,
-                                    })}
-                              </span>
-                              <span>
-                                {t.stride > 1
-                                  ? t.stride - 1
-                                  : number(scaleLimits(t, defaultScale(t))[1], {
-                                      maximumSignificantDigits: 4,
-                                    })}
-                              </span>
+                              {(timeLimits(t) ?? (t.stride > 1 ? [0, t.stride-1] : scaleLimits(t, t.scale ?? defaultScale(t))))
+                                .slice().sort((a,b) => t.inverted ? b-a : a-b).map((v,i) =>
+                                  <span key={i}>{t.stride > 1 && !timeLimits(t) ? translate("Componente") + " " : ""}
+                                    {number(v,{maximumSignificantDigits:4})}{timeLimits(t) ? " µs" : ""}</span>)}
                             </div>
                             <TrackCanvas
                               track={t}
@@ -1165,6 +1156,7 @@ export function Viewer({
                               from={from}
                               to={to}
                               agc={agc}
+                              onStyle={style => setTracks(old => ({...old,[k]:{...old[k], ...style}}))}
                               onRange={(range) =>
                                 setTracks((old) => ({
                                   ...old,

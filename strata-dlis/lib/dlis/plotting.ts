@@ -1,3 +1,4 @@
+import { closestTime, timeCoordinates, timeLimits } from "./time-axis.ts";
 import {
   curveStyle,
   defaultScale,
@@ -32,6 +33,9 @@ export type Track = {
   stride: number;
   range: number[];
   rawRange: number[];
+  scale?: Scale;
+  color?: string;
+  inverted?: boolean;
   timeName?: string;
   azimuthName?: string;
 };
@@ -74,10 +78,6 @@ export function makeTrack(
     array = result.data[channel.name];
   if (!array || !stride || array.length !== stride * result.frameCount)
     throw new Error("Channel possui dimensão incompatível.");
-  if (channel.dimension.filter((n: number) => n > 1).length > 1)
-    throw new Error(
-      "Canal com múltiplas dimensões: selecione um canal com um único eixo de amostras.",
-    );
   if (kind === "GR" && (stride !== 1 || !/^(gapi|api)$/i.test(channel.units)))
     throw new Error("GR exige canal escalar em API.");
   if (["VDL", "USIT"].includes(kind) && stride < 2)
@@ -96,7 +96,11 @@ export function makeTrack(
           rawRange[1] + Math.max(1, Math.abs(rawRange[1]) * 0.01),
         ]
       : rawRange;
+  const time = kind === "VDL" && channel.dimension.filter(n => n > 1).length === 1
+    ? frame.channels.filter(c => c.key !== channel.key && /^(us|µs|μs)$/i.test(c.units) && result.strides[c.name] === stride)
+    : [];
   return {
+    timeName: time.length === 1 ? time[0].name : undefined,
     id,
     kind,
     lf,
@@ -119,10 +123,14 @@ export function locate(track: Track, target: number, xRatio: number) {
     track.index.step ? track.index.step * 0.75 : 1e-6,
   );
   if (sample === null) return null;
-  const component = Math.max(
+  const ratio = track.inverted ? 1 - xRatio : xRatio;
+  const limits = timeLimits(track);
+  const axis = limits && timeCoordinates(track, sample);
+  const component = limits ? (axis && closestTime(axis, limits[0] + ratio * (limits[1]-limits[0]))) : Math.max(
     0,
-    Math.min(track.stride - 1, Math.floor(xRatio * track.stride)),
+    Math.min(track.stride - 1, Math.floor(ratio * track.stride)),
   );
+  if (component == null) return null;
   return {
     sample,
     component,
@@ -142,7 +150,7 @@ export function drawTrack(
   agc: boolean,
   height = 620,
   dark = false,
-  scale: Scale = defaultScale(track),
+  scale: Scale = track.scale ?? defaultScale(track),
   accessible = false,
 ) {
   const width = Number(canvas.dataset.exportWidth) || canvas.clientWidth || 240,
@@ -162,6 +170,7 @@ export function drawTrack(
   const data = track.result.data[track.channel.name];
   const y = (depth: number) => ((depth - from) / span) * height;
   if (track.stride > 1) {
+    const time = timeLimits(track);
     for (let py = 0; py < height; py++) {
       const s = nearestSample(
         track.depth,
@@ -170,6 +179,8 @@ export function drawTrack(
         track.index.step ? track.index.step * 0.55 : 1e-6,
       );
       if (s === null) continue;
+      const axis = time && timeCoordinates(track, s);
+      if (time && !axis) continue;
       let mean = 0,
         n = 0;
       if (agc && track.kind !== "USIT") {
@@ -204,8 +215,14 @@ export function drawTrack(
           color = `rgb(${gray},${gray},${gray})`;
         }
         ctx.fillStyle = color;
-        const x = (c / track.stride) * width;
-        ctx.fillRect(x, py, Math.ceil(width / track.stride) + 0.2, 1);
+        let left = c / track.stride, right = (c + 1) / track.stride;
+        if (time && axis) {
+          const span = time[1] - time[0];
+          left = ((axis[c] + axis[Math.max(c - 1, 0)]) / 2 - time[0]) / span;
+          right = ((axis[c] + axis[Math.min(c + 1, track.stride - 1)]) / 2 - time[0]) / span;
+        }
+        if (track.inverted) { left = 1 - left; right = 1 - right; }
+        ctx.fillRect(Math.min(left,right)*width, py, Math.max(1,Math.abs(right-left)*width + 0.2), 1);
       }
     }
   } else {
@@ -218,8 +235,8 @@ export function drawTrack(
       ctx.stroke();
     }
     const style = curveStyle(track, dark, accessible);
-    ctx.strokeStyle = style.color;
-    ctx.fillStyle = style.color;
+    ctx.strokeStyle = track.color ?? style.color;
+    ctx.fillStyle = track.color ?? style.color;
     ctx.setLineDash(style.dash);
     ctx.lineWidth = 1.35;
     const limits = scaleLimits(track, scale);
@@ -233,7 +250,8 @@ export function drawTrack(
     )) {
       for (let i = 0; i < path.length; i++) {
         const id = path[i],
-          x = 8 + fraction(data[id], limits, scale) * (width - 16),
+          position = fraction(data[id], limits, scale),
+          x = 8 + (track.inverted ? 1-position : position) * (width - 16),
           dy = y(track.depth[id]);
         if (i === 0) {
           ctx.moveTo(x, dy);
@@ -285,7 +303,7 @@ export async function exportTrackPNG(
   );
   ctx.fillText(
     track.stride > 1
-      ? `Component index 0–${track.stride - 1}; physical axis not inferred`
+      ? timeLimits(track) ? `Time [µs] ${timeLimits(track)!.join("–")}` : `Component index 0–${track.stride - 1}; physical axis not inferred`
       : `Amplitude ${track.range[0]}–${track.range[1]}`,
     24,
     78,
