@@ -84,6 +84,7 @@ import {
   defaultScale,
   scaleLimits,
 } from "@/lib/dlis/profile-curves";
+import { FrameSelector, type FrameScope } from "./frame-selector";
 import { Waveform } from "./waveform";
 import { PointsTable } from "./points-table";
 const kinds = ["GR", "CBL", "VDL", "USIT"];
@@ -117,7 +118,9 @@ export function Viewer({
   file?: string;
   owner?: string;
 }) {
-  const galleryFiles = useRef(new WeakSet<File>());
+  const [scope, setScope] = useState<FrameScope>(null);
+  const [percent, setPercent] = useState(0);
+  const mappingVersion = useRef(0);
   const gallery = useRef<LocalGalleryHandle>(null);
   const [display, setDisplay] = useState(defaultDisplay),
     [restored, setRestored] = useState(0);
@@ -307,6 +310,51 @@ export function Viewer({
         setDecoding((d) => ({ ...d, [kind]: false }));
     }
   }
+  async function mapFrame(m: DlisMetadata, next: FrameScope) {
+    const version = ++mappingVersion.current;
+    setScope(next);
+    for (const key of Object.keys(selVersions.current)) selVersions.current[key]++;
+    setDecoding({});
+    setTracks({});
+    setTrackErrors({});
+    setChoices({});
+    setExtra([]);
+    setPoint(null);
+    setZoomWindow(null);
+      const opts = options(m).filter(o => !next || (o.lf === next.lf && o.frame.key === next.frame));
+      for (const k of kinds) {
+        const matches = opts.filter(
+          (o) =>
+            detectChannel(
+              o.channel,
+              o.channel.dimension.reduce((a: number, b: number) => a * b, 1),
+            ) === k,
+        );
+        const exact = matches.filter(
+          (o) =>
+            o.channel.name === k ||
+            (k === "GR" && /^GR_/.test(o.channel.name)) ||
+            (k === "USIT" && o.channel.name === "AIBK"),
+        );
+        const chosen =
+          exact.length === 1
+            ? exact[0]
+            : matches.length === 1
+              ? matches[0]
+              : null;
+        if (version !== mappingVersion.current || m !== currentMeta.current) return;
+        if (chosen) await setTrack(k, chosen.value, m);
+      }
+      if (version !== mappingVersion.current || m !== currentMeta.current) return;
+      const known = ["SP", "RT", "RS", "RHOB", "NPHI", "DT", "CALI"];
+      for (const kind of known) {
+        const matches = opts.filter((o) => curveFamily(o.channel) === kind);
+        if (matches.length !== 1) continue;
+        setExtra((previous) => [...previous, kind]);
+        await setTrack(kind, matches[0].value, m);
+        if (version !== mappingVersion.current || m !== currentMeta.current) return;
+      }
+  }
   async function loadFile(f: File, fileId?: string) {
     if (!isDlisName(f.name)) {
       setError("Selecione um arquivo com extensão .DLIS.");
@@ -317,6 +365,9 @@ export function Viewer({
       return;
     }
     const g = ++generation.current;
+    setScope(null);
+    if (!fileId) setSyncEnabled(false);
+    setPercent(0);
     currentMeta.current = null;
     setZoomWindow(null);
     setTrackErrors({});
@@ -343,46 +394,18 @@ export function Viewer({
     setExtra([]);
     setProfileOpen(null);
     try {
-      parser.current = new DlisClient((phase) => {
-        if (generation.current === g) setProgress(phase);
+      parser.current = new DlisClient((phase, value) => {
+        if (generation.current === g) {
+          setProgress(phase);
+          if (value !== undefined) setPercent(value);
+        }
       });
       const m = await parser.current.parse(f);
       if (g !== generation.current) return;
       currentMeta.current = m;
       setMeta(m);
-      const opts = options(m);
-      for (const k of kinds) {
-        const matches = opts.filter(
-          (o) =>
-            detectChannel(
-              o.channel,
-              o.channel.dimension.reduce((a: number, b: number) => a * b, 1),
-            ) === k,
-        );
-        const exact = matches.filter(
-          (o) =>
-            o.channel.name === k ||
-            (k === "GR" && /^GR_/.test(o.channel.name)) ||
-            (k === "USIT" && o.channel.name === "AIBK"),
-        );
-        const chosen =
-          exact.length === 1
-            ? exact[0]
-            : matches.length === 1
-              ? matches[0]
-              : null;
-        if (g !== generation.current) return;
-        if (chosen) await setTrack(k, chosen.value, m);
-      }
+      await mapFrame(m, null);
       if (g !== generation.current) return;
-      const known = ["SP", "RT", "RS", "RHOB", "NPHI", "DT", "CALI"];
-      for (const kind of known) {
-        const matches = opts.filter((o) => curveFamily(o.channel) === kind);
-        if (matches.length !== 1) continue;
-        setExtra((previous) => [...previous, kind]);
-        await setTrack(kind, matches[0].value, m);
-        if (g !== generation.current) return;
-      }
       const cblRefs = m.logicalFiles.flatMap((lf) =>
         lf.parameters.filter(
           (p) =>
@@ -410,7 +433,7 @@ export function Viewer({
           badMin: "",
         });
 
-      if (syncEnabled && !galleryFiles.current.has(f))
+      if (fileId && syncEnabled)
         post("history", { hash: m.hash, fileName: f.name, fileId }).catch((e) =>
           toast.error(message(e.message)),
         );
@@ -625,7 +648,7 @@ export function Viewer({
     }
   }
   const trackKinds = [...kinds, ...extra],
-    opts = useMemo(() => options(meta), [meta]);
+    opts = useMemo(() => options(meta).filter(o => !scope || (o.lf === scope.lf && o.frame.key === scope.frame)), [meta, scope]);
   const volve = meta?.logicalFiles.some(
     (lf) =>
       String(lf.origin?.fieldName).toLowerCase() === "volve" &&
@@ -643,7 +666,6 @@ export function Viewer({
         ref={gallery}
         owner={owner}
         onOpen={(f) => {
-          galleryFiles.current.add(f);
           setSyncEnabled(false);
           requestFile(f);
         }}
@@ -756,7 +778,7 @@ export function Viewer({
       {busy && (
         <div className="notice" role="status">
           <span>
-            {message(busy)} {progress && <small>{message(progress)}</small>}
+            <progress max={100} value={percent || undefined} aria-label={message(busy)} /> {message(busy)} {progress && <small>{message(progress)}</small>}
           </span>
           {busy.includes("DLIS") && (
             <button className="button compact" onClick={closeFile}>
@@ -812,6 +834,7 @@ export function Viewer({
       ) : (
         meta && (
           <>
+            <FrameSelector meta={meta} scope={scope} change={next => void mapFrame(meta, next)} />
             <div className="viewer-summary">
               <span className="badge valid">
                 {translate("Dados originais")}
