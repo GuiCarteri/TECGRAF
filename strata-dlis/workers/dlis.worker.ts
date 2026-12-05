@@ -1,5 +1,6 @@
 import { DLISFile } from "../lib/vendor/dlis-parser/index.js";
-import { validateHeader, extractMetadata, sha256 } from "../lib/dlis/core.js";
+import { validateHeader, sha256 } from "../lib/dlis/core.js";
+import { viewerMetadata } from "../lib/dlis/viewer-metadata.js";
 import { inspectFrames } from "../lib/dlis/inspect.js";
 import { sha256 as streamingHash } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -51,26 +52,22 @@ self.onmessage = async ({ data }) => {
         id,
         progress: "Verificando integridade do arquivo…",
       });
-      const buffer = await (data.file as File).arrayBuffer();
+      const file: File = data.file;
+      validateHeader(await file.slice(0, 84).arrayBuffer());
+      const buffer = await file.arrayBuffer();
       validateHeader(buffer);
       const hash = await sha256(buffer);
       self.postMessage({
         id,
         progress: "Lendo estrutura e metadados do DLIS…",
       });
-      dlis = DLISFile.fromBuffer(buffer);
-      if (
-        !dlis.logicalFiles.some(
-          (lf: { frames: Map<string, unknown> }) => lf.frames.size,
-        )
-      )
-        throw new Error(
-          "Nenhum frame com metadados reconhecidos. O arquivo pode usar uma extensão não suportada.",
-        );
-      self.postMessage({
-        id,
-        result: { ...extractMetadata(dlis), hash },
-      });
+      dlis = DLISFile.fromBuffer(buffer, { inspectObjects: true });
+      if (!dlis.logicalFiles.some((lf: { objectSets: {objects: unknown[]}[] }) => lf.objectSets.some(set => set.objects.length)))
+        throw new Error("Nenhum objeto DLIS reconhecido.");
+      const metadata = viewerMetadata(dlis, (n: number, total: number) =>
+        self.postMessage({ id, progress: "Lendo estrutura e metadados do DLIS…", percent: 40 + Math.round(58 * n / total) }),
+      );
+      self.postMessage({ id, result: { ...metadata, hash } });
     } else if (type === "decode") {
       const lf = dlis?.logicalFiles[logicalFileIndex],
         frame = lf?.frames.get(frameKey);
@@ -83,7 +80,7 @@ self.onmessage = async ({ data }) => {
         id,
         progress: "Decodificando canais selecionados…",
       });
-      const result: DecodedFrame | null = frame.decode({ channels });
+      const result: DecodedFrame | null = frame.decode({ channels, qualify: true });
       if (!result?.frameCount)
         throw new Error(
           "Frame não pôde ser decodificado ou não contém amostras.",

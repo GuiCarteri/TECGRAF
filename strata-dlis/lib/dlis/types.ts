@@ -1,4 +1,7 @@
 export interface ChannelMetadata {
+  timeCoordinatesUs?: number[];
+  mnemonic?: string;
+  statistics?: { count: number; missing: number; min: number | null; max: number | null; sentinels: number[] };
   key: string;
   name: string;
   longName: unknown;
@@ -8,6 +11,8 @@ export interface ChannelMetadata {
 }
 
 export interface FrameMetadata {
+  sampleCount?: number;
+  readError?: string;
   key: string;
   name: string;
   description: string;
@@ -25,15 +30,25 @@ export interface OriginMetadata {
   creationTime?: string | null;
   creationTimeZone?: string | null;
   fileSetName?: string;
+  descentNumber?: number | string | null;
   runNumber?: number | string | null;
 }
 
+export interface ObjectSet {
+  type: string;
+  name: string;
+  objects: { name: { origin: number; copy: number; name: string }; attributes: { label: string; value: unknown[] | null; units: string }[] }[];
+}
+
 export interface DlisMetadata {
+  storageLabel?: Record<string, string | number | null>;
   hash: string;
   version: string;
   warnings: string[];
   logicalFiles: {
     index: number;
+    channelCount?: number;
+    objectSets?: ObjectSet[];
     id: string;
     origin: OriginMetadata | null;
     origins?: OriginMetadata[];
@@ -54,6 +69,7 @@ export interface DlisMetadata {
 }
 
 export interface DecodedFrame {
+  original?: Record<string, unknown[]>;
   frameCount: number;
   frameNumbers: Int32Array<ArrayBuffer>;
   data: Record<string, Float64Array<ArrayBuffer>>;

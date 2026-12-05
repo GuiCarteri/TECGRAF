@@ -13,7 +13,7 @@ export const uv = (n) =>
           n & 255,
         ]);
 export const id = (s) => cat([Buffer.byteLength(s)], Buffer.from(s));
-export const ob = (s) => cat(uv(1), [0], id(s));
+export const ob = (s) => typeof s === "string" ? cat(uv(1), [0], id(s)) : cat(uv(s.origin), [s.copy], id(s.name));
 const f32 = (x) => {
   const b = Buffer.alloc(4);
   b.writeFloatBE(x);
@@ -34,7 +34,7 @@ const val = (rc, x) =>
         : rc === 2
           ? f32(x)
           : Buffer.from([x]);
-function set(type, attrs, objects) {
+export function set(type, attrs, objects) {
   const template = attrs.map(([label, rc, count = 1]) =>
     cat([0x3c], id(label), uv(count), [rc]),
   );

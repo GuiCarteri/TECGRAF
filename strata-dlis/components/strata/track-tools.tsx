@@ -4,17 +4,19 @@ import { Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n/provider";
 import { exportTrackPNG, type Track } from "@/lib/dlis/plotting";
+import { curveStyle, defaultScale } from "@/lib/dlis/profile-curves";
 export function TrackTools({
   track,
   from,
   to,
   agc,
-  onRange,
+  onRange, onStyle,
 }: {
   track: Track;
   from: number;
   to: number;
   agc: boolean;
+  onStyle: (style: Pick<Track, "scale" | "inverted" | "color">) => void;
   onRange: (range: number[]) => void;
 }) {
   const { translate, message, number } = useI18n();
@@ -54,6 +56,15 @@ export function TrackTools({
           </small>
         </div>
       )}
+      <details><summary>{translate("Aparência da faixa")}</summary>
+        <label><input type="checkbox" checked={!!track.inverted} onChange={e => onStyle({inverted:e.target.checked})} /> {translate("Inverter eixo horizontal")}</label>
+        {track.stride === 1 && <>
+          <label>{translate("Escala")} <select value={track.scale ?? defaultScale(track)} onChange={e => onStyle({scale:e.target.value === "log" ? "log" : "linear"})}>
+            <option value="linear">{translate("Linear")}</option><option value="log" disabled={track.rawRange[1] <= 0}>{translate("Logarítmica")}</option>
+          </select></label>
+          <label>{translate("Cor da curva")} <input type="color" value={track.color ?? curveStyle(track).color} onChange={e => onStyle({color:e.target.value})} /></label>
+        </>}
+      </details>
       {track.kind !== "USIT" && (
         <details>
           <summary>{translate("Escala visual")}</summary>

@@ -149,7 +149,7 @@ export const metersFactor = (u) =>
 export const isMRayl = (u) => /^(mrayl|mrayls|mr)$/i.test((u || "").trim());
 // Suggestions need both semantic evidence and compatible dimensions/units.
 export function detectChannel(ch, stride) {
-  const n = String(ch.name || "").toUpperCase(),
+  const n = String(ch.mnemonic || ch.name || "").toUpperCase(),
     desc = typeof ch.longName === "string" ? ch.longName.toUpperCase() : "";
   const text = n + " " + desc,
     u = (ch.units || "").trim();
@@ -162,7 +162,7 @@ export function detectChannel(ch, stride) {
   if (
     stride === 1 &&
     /^(gapi|api)$/i.test(u) &&
-    (/^(GR|SGR|CGR)$/.test(n) || /GAMMA/.test(desc))
+    (/^(GR|SGR|CGR|ECGR|HCGR|HSGR)(?:_.*)?$/.test(n) || /GAMMA/.test(desc))
   )
     return "GR";
   if (

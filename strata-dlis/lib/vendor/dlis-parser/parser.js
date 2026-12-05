@@ -34,7 +34,7 @@ function parseSUL(bytes) {
     sequenceNumber:  raw.substring(0, 4).trim(),
     version:         raw.substring(4, 9).trim(),
     structure:       raw.substring(9, 15).trim(),
-    maxRecordLength: maxLenStr ? parseInt(maxLenStr, 10) : 8192,
+    maxRecordLength: maxLenStr ? parseInt(maxLenStr, 10) : null,
     storageSetId:    raw.substring(20, 80).trim(),
   };
 }
@@ -193,7 +193,7 @@ function processOrigin(eflr, out) {
       creationTime: date instanceof Date ? date.toISOString().replace(/Z$/, zone === 2 ? 'Z' : '') : null,
       creationTimeZone: ['local-standard', 'local-daylight', 'GMT'][zone] || null,
       orderNumber:  getAttr(obj, 'ORDER-NUMBER') || '',
-      descentNumber:getAttr(obj, 'DESCENT-NUMBER') ?? 1,
+      descentNumber:getAttr(obj, 'DESCENT-NUMBER') ?? null,
       runNumber:    getAttr(obj, 'RUN-NUMBER') ?? null,
       wellId:       getAttr(obj, 'WELL-ID') || '',
       wellName:     getAttr(obj, 'WELL-NAME') || '',
@@ -290,11 +290,20 @@ function processParameters(eflr, parameters) {
     parameters.push({
       name:      obj.name.name,
       longName:  getAttr(obj, 'LONG-NAME') || '',
-      values:    vals ? (Array.isArray(vals) ? vals : [vals]) : [],
-      units:     getAttr(obj, 'UNITS') || '',
+      values:    vals != null ? (Array.isArray(vals) ? vals : [vals]) : [],
+      units:     getAttr(obj, 'UNITS') || obj.attributes.find(a => a.label === 'VALUES')?.units || '',
       zones:     zones ? (Array.isArray(zones) ? zones : [zones]) : [],
     });
   }
+}
+
+export function duplicateNames(channels) {
+  const names = new Set(), duplicates = new Set();
+  for (const ch of channels) {
+    if (names.has(ch.name)) duplicates.add(ch.name);
+    names.add(ch.name);
+  }
+  return duplicates;
 }
 
 // ── Frame decoder ────────────────────────────────────────────────────────────
@@ -308,7 +317,7 @@ function processParameters(eflr, parameters) {
  * @param {Array}         iflrBlocks  – [ { data: Uint8Array, bodyOffset: number } ]
  * @returns {DecodeResult|null}
  */
-function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames) {
+function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames, observe, qualify) {
   if (!iflrBlocks || iflrBlocks.length === 0) return null;
 
   // ── Resolve channel list ─────────────────────────────────────
@@ -317,22 +326,25 @@ function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames) {
     const key = obnameKey(ref);
     let ch = channels.get(key);
     if (!ch) throw new Error('Canal referenciado sem metadados exatos: ' + key);
-    if (!ch.dimension.length || ch.dimension.some(n=>!Number.isInteger(n)||n<1) || ![1,2,5,6,7,12,13,14,15,16,17].includes(ch.repcode)) throw new Error('Dimensão ou representação não suportada: ' + ch.name);
-    if (chanList.some(c=>c.name===ch.name)) throw new Error('Mnemonic duplicado no mesmo frame: ' + ch.name);
+    if (!ch.dimension.length || ch.dimension.some(n=>!Number.isInteger(n)||n<1) || !(Number.isInteger(ch.repcode) && ch.repcode >= 1 && ch.repcode <= 27)) throw new Error('Dimensão ou representação não suportada: ' + ch.name);
+
     chanList.push({...ch});
   }
   if (chanList.length === 0) return null;
+  const duplicates = duplicateNames(chanList);
+  if (duplicates.size && !qualify) throw new Error('Mnemonic duplicado no mesmo frame: ' + [...duplicates][0]);
+  for (const ch of chanList) if (duplicates.has(ch.name)) ch.name = ch.key;
 
   // ── Build decode plan ────────────────────────────────────────
   const plan = chanList.map(ch => {
     const n  = ch.dimension.reduce((a, b) => a * b, 1) || 1;
-    const sz = RC_SIZE[ch.repcode] || 4;
-    return { ch, n, sz, totalBytes: n * sz };
+    const sz = RC_SIZE[ch.repcode];
+    return { ch, n, sz, totalBytes: n * (sz || 1) };
   });
   const selected = selectedNames ? new Set(selectedNames) : null;
   if (selected && [...selected].some(name => !chanList.some(ch => ch.name === name)))
     throw new Error('Canal solicitado não pertence ao frame.');
-  const outputPlan = plan.filter(p => !selected || selected.has(p.ch.name));
+  const outputPlan = observe ? [] : plan.filter(p => !selected || selected.has(p.ch.name));
   const bytesPerFrame = plan.reduce((s, p) => s + p.totalBytes, 0);
   if (bytesPerFrame === 0) return null;
 
@@ -348,11 +360,14 @@ function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames) {
   if (totalFrames === 0) throw new Error('Frame truncado ou sem amostras completas.');
 
   // ── Allocate output arrays ────────────────────────────────────
-  const buffers = {};
+  if (plan.some(p => !p.sz)) totalFrames = Math.min(totalFrames, 2048);
+  const buffers = Object.create(null);
+  const original = Object.create(null);
   for (const { ch, n } of outputPlan) {
     buffers[ch.name] = new Float64Array(totalFrames * n);
+    if ([3,4,8,9,10,11,19,20,21,23,24,25,26,27].includes(ch.repcode)) original[ch.name] = [];
   }
-  let frameNumbers = new Int32Array(totalFrames);
+  let frameNumbers = new Int32Array(observe ? 0 : totalFrames);
 
   // ── Decode ────────────────────────────────────────────────────
   let fi = 0;
@@ -361,7 +376,7 @@ function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames) {
 
     while (!r.eof()) {
       // Grow buffers if we underestimated
-      if (fi >= frameNumbers.length) {
+      if (!observe && fi >= frameNumbers.length) {
         const newSize = fi * 2;
         const newFN   = new Int32Array(newSize);
         newFN.set(frameNumbers);
@@ -383,27 +398,32 @@ function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames) {
       let ok = true;
       for (const { ch, n, sz } of plan) {
         if (r.rem < sz * n) { ok = false; break; }
-        if (selected && !selected.has(ch.name)) { r.skip(sz*n); continue; }
+        if (sz && selected && !selected.has(ch.name)) { r.skip(sz*n); continue; }
         const arr = buffers[ch.name];
         for (let d = 0; d < n; d++) {
           try {
-            const v = r.val(ch.repcode);
-            arr[fi * n + d] = typeof v === 'number' ? v : NaN;
+            const record = r.sampleValue(ch.repcode);
+            const measured = record && typeof record === 'object' && 'value' in record ? record.value : record;
+            if (observe) observe(ch.key, measured);
+            else if (arr) {
+              arr[fi * n + d] = typeof measured === 'number' ? measured : NaN;
+              if (original[ch.name]) original[ch.name].push(record);
+            }
           } catch { ok = false; break; }
         }
         if (!ok) break;
       }
       if (!ok) throw new Error('Frame truncado ou representação não suportada. Nenhum resultado parcial será usado.');
 
-      frameNumbers[fi] = frameNo;
+      if (!observe) frameNumbers[fi] = frameNo;
       fi++;
     }
   }
 
   // ── Trim to actual decoded count ─────────────────────────────
   const frameCount = fi;
-  const data = {};
-  const strides = {};
+  const data = Object.create(null);
+  const strides = Object.create(null);
   for (const { ch, n } of outputPlan) {
     data[ch.name]    = buffers[ch.name].slice(0, frameCount * n);
     strides[ch.name] = n;
@@ -411,6 +431,7 @@ function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames) {
 
   return {
     frameCount,
+    original,
     frameNumbers: frameNumbers.slice(0, frameCount),
     channels: outputPlan.map(p => ({
       name:      p.ch.name,
@@ -466,7 +487,7 @@ export class Frame {
    */
   decode(options = {}) {
     const blocks = this._lf._iflrMap.get(this._meta.key) || [];
-    return decodeFrame(this._meta, this._lf.channels, blocks, options.channels);
+    return decodeFrame(this._meta, this._lf.channels, blocks, options.channels, options.observe, options.qualify);
   }
 
   /**
@@ -554,11 +575,12 @@ export class Frame {
 
 export class LogicalFile {
   /** @internal */
-  constructor({ id, origin, origins, tools, channels, frames, parameters, iflrMap }) {
+  constructor({ id, origin, origins, tools, objectSets, channels, frames, parameters, iflrMap }) {
     this.id         = id;
     this.origin     = origin || null;
     this.origins = origins;
     this.tools = tools;
+    this.objectSets = objectSets;
     this._channels  = channels;  // Map<key, ChannelInfo>
     this._frameMeta = frames;    // Map<key, frameMeta>
     this._iflrMap   = iflrMap;   // Map<key, [{data, bodyOffset}]>
@@ -629,7 +651,7 @@ export class DLISFile {
    * @param {ArrayBuffer} buffer
    * @returns {DLISFile}
    */
-  static fromBuffer(buffer) {
+  static fromBuffer(buffer, { inspectObjects = false } = {}) {
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     const warnings = [];
 
@@ -646,10 +668,11 @@ export class DLISFile {
     const logicalFiles=[];
     const groupIds=[...new Set(eflrRecords.map(r=>r.logicalIndex))];
     for(const group of groupIds){
-      const channels=new Map(), frames=new Map(), parameters=[], origins=[], tools=[], fileHeaders=[];
+      const channels=new Map(), frames=new Map(), parameters=[], origins=[], tools=[], objectSets=[], fileHeaders=[];
       for(const rec of eflrRecords.filter(r=>r.logicalIndex===group)){
         try{
           const eflr=parseEFLR(rec.data), st=eflr.type.toUpperCase();
+          if (inspectObjects) objectSets.push({type: st, name: eflr.name, objects: eflr.objects});
           switch(st){
             case 'FILE-HEADER': processFileHeader(eflr,{fileHeaders});break;
             case 'ORIGIN': processOrigin(eflr,{origins});break;
@@ -669,7 +692,7 @@ export class DLISFile {
       const localMap=new Map();
       for(const [key,blocks] of iflrMap) if(key.startsWith(group+'|')) localMap.set(key.slice(String(group).length+1),blocks);
       const origin=origins[0]||null;
-      logicalFiles.push(new LogicalFile({id:fileHeaders[0]?.id||'',origin,origins,tools,channels,frames,parameters,iflrMap:localMap}));
+      logicalFiles.push(new LogicalFile({id:fileHeaders[0]?.id||'',origin,origins,tools,objectSets,channels,frames,parameters,iflrMap:localMap}));
     }
 
     return new DLISFile({ sul, logicalFiles, warnings });

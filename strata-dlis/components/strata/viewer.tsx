@@ -15,8 +15,8 @@ import type {
   CalibrationForm,
 } from "@/lib/dlis/types";
 import type { LogPoint } from "@/lib/dlis/points";
-import type { PublicationFile, SavedAnalysis } from "@/lib/api-types";
-import { useState, useRef, useEffect, useEffectEvent, useMemo } from "react";
+import type { PublicationFile, SavedAnalysis, UserProfile } from "@/lib/api-types";
+import { useState, useRef, useEffect, useEffectEvent, useMemo, useCallback } from "react";
 import {
   Upload,
   FileSearch,
@@ -84,6 +84,11 @@ import {
   defaultScale,
   scaleLimits,
 } from "@/lib/dlis/profile-curves";
+import { FileInspector } from "./file-inspector";
+import type { SampleHit } from "./original-samples";
+import { timeLimits } from "@/lib/dlis/time-axis";
+import { Publication } from "./publish";
+import { FrameSelector, type FrameScope } from "./frame-selector";
 import { Waveform } from "./waveform";
 import { PointsTable } from "./points-table";
 const kinds = ["GR", "CBL", "VDL", "USIT"];
@@ -112,12 +117,17 @@ function depthNames(frame: FrameMetadata) {
 
 export function Viewer({
   file: remoteId,
-  owner,
+  owner, publisher,
 }: {
+  publisher?: UserProfile;
   file?: string;
   owner?: string;
 }) {
-  const galleryFiles = useRef(new WeakSet<File>());
+  const [draftActive, setDraftActive] = useState(false), [publishing, setPublishing] = useState(false);
+  const [selectedChannel, setSelectedChannel] = useState("");
+  const [scope, setScope] = useState<FrameScope>(null);
+  const [percent, setPercent] = useState(0);
+  const mappingVersion = useRef(0);
   const gallery = useRef<LocalGalleryHandle>(null);
   const [display, setDisplay] = useState(defaultDisplay),
     [restored, setRestored] = useState(0);
@@ -307,6 +317,54 @@ export function Viewer({
         setDecoding((d) => ({ ...d, [kind]: false }));
     }
   }
+  async function mapFrame(m: DlisMetadata, next: FrameScope) {
+    const version = ++mappingVersion.current;
+    setSelectedChannel("");
+    setScope(next);
+    for (const key of Object.keys(selVersions.current)) selVersions.current[key]++;
+    setDecoding({});
+    setTracks({});
+    setTrackErrors({});
+    setChoices({});
+    setExtra([]);
+    setPoint(null);
+    setZoomWindow(null);
+      const opts = options(m).filter(o => !next || (o.lf === next.lf && o.frame.key === next.frame));
+      for (const k of kinds) {
+        const matches = opts.filter(
+          (o) =>
+            detectChannel(
+              o.channel,
+              o.channel.dimension.reduce((a: number, b: number) => a * b, 1),
+            ) === k,
+        );
+        const exact = matches.filter(
+          (o) =>
+            o.channel.name === k ||
+            (k === "GR" && /^GR_/.test(o.channel.name)) ||
+            (k === "USIT" && o.channel.name === "AIBK"),
+        );
+        const chosen = exact[0] ?? matches[0];
+        if (version !== mappingVersion.current || m !== currentMeta.current) return;
+        if (chosen) await setTrack(k, chosen.value, m);
+      }
+      if (version !== mappingVersion.current || m !== currentMeta.current) return;
+      const known = ["SP", "RT", "RS", "RHOB", "NPHI", "DT", "CALI"];
+      for (const kind of known) {
+        const matches = opts.filter((o) => curveFamily(o.channel) === kind);
+        if (matches.length !== 1) continue;
+        setExtra((previous) => [...previous, kind]);
+        await setTrack(kind, matches[0].value, m);
+        if (version !== mappingVersion.current || m !== currentMeta.current) return;
+      }
+      if (!opts.some(o => kinds.includes(o.channel.kind) || known.includes(curveFamily(o.channel)))) {
+        const fallback = opts.find(o => o.channel.kind !== "DEPTH" && defaultDepthChannel(o.frame) && o.channel.statistics?.min != null);
+        if (fallback) {
+          setExtra(["OTHER1"]);
+          await setTrack("OTHER1", fallback.value, m);
+        }
+      }
+  }
   async function loadFile(f: File, fileId?: string) {
     if (!isDlisName(f.name)) {
       setError("Selecione um arquivo com extensão .DLIS.");
@@ -317,6 +375,11 @@ export function Viewer({
       return;
     }
     const g = ++generation.current;
+    setScope(null);
+    setDraftActive(false);
+    setPublishing(false);
+    if (!fileId) setSyncEnabled(false);
+    setPercent(0);
     currentMeta.current = null;
     setZoomWindow(null);
     setTrackErrors({});
@@ -343,46 +406,18 @@ export function Viewer({
     setExtra([]);
     setProfileOpen(null);
     try {
-      parser.current = new DlisClient((phase) => {
-        if (generation.current === g) setProgress(phase);
+      parser.current = new DlisClient((phase, value) => {
+        if (generation.current === g) {
+          setProgress(phase);
+          if (value !== undefined) setPercent(value);
+        }
       });
       const m = await parser.current.parse(f);
       if (g !== generation.current) return;
       currentMeta.current = m;
       setMeta(m);
-      const opts = options(m);
-      for (const k of kinds) {
-        const matches = opts.filter(
-          (o) =>
-            detectChannel(
-              o.channel,
-              o.channel.dimension.reduce((a: number, b: number) => a * b, 1),
-            ) === k,
-        );
-        const exact = matches.filter(
-          (o) =>
-            o.channel.name === k ||
-            (k === "GR" && /^GR_/.test(o.channel.name)) ||
-            (k === "USIT" && o.channel.name === "AIBK"),
-        );
-        const chosen =
-          exact.length === 1
-            ? exact[0]
-            : matches.length === 1
-              ? matches[0]
-              : null;
-        if (g !== generation.current) return;
-        if (chosen) await setTrack(k, chosen.value, m);
-      }
+      await mapFrame(m, null);
       if (g !== generation.current) return;
-      const known = ["SP", "RT", "RS", "RHOB", "NPHI", "DT", "CALI"];
-      for (const kind of known) {
-        const matches = opts.filter((o) => curveFamily(o.channel) === kind);
-        if (matches.length !== 1) continue;
-        setExtra((previous) => [...previous, kind]);
-        await setTrack(kind, matches[0].value, m);
-        if (g !== generation.current) return;
-      }
       const cblRefs = m.logicalFiles.flatMap((lf) =>
         lf.parameters.filter(
           (p) =>
@@ -410,7 +445,7 @@ export function Viewer({
           badMin: "",
         });
 
-      if (syncEnabled && !galleryFiles.current.has(f))
+      if (fileId && syncEnabled)
         post("history", { hash: m.hash, fileName: f.name, fileId }).catch((e) =>
           toast.error(message(e.message)),
         );
@@ -493,6 +528,7 @@ export function Viewer({
       };
       const p = pointFromTrack(track, s, c, file, meta, cal);
       setPoint(p);
+      setSelectedChannel(track.id);
       if (pin) {
         setPoints((old) => [...old, p]);
         setDirty(true);
@@ -502,6 +538,30 @@ export function Viewer({
       const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
       toast.error(message(reason));
     }
+  }
+  const decodeOriginal = useCallback((lf: number, frame: string, channels: string[]) => {
+    if (!parser.current) return Promise.reject(new Error("Arquivo fechado."));
+    return parser.current.decode(lf, frame, channels);
+  }, []);
+  function inspectSample({source, result, index, component}: SampleHit) {
+    if (!source.depth) return;
+    const id = [source.lf, source.frame.key, source.channel.key].join("|");
+    const existing = Object.values(tracks).find(t => t.id === id);
+    try {
+      const track = existing ?? makeTrack(id, source.channel.kind, source.lf, source.frame, source.channel, result, source.depth);
+      if (!existing && source.channel.statistics?.min != null) {
+        const kind = "OTHER-" + id;
+        setExtra(old => old.includes(kind) ? old : [...old, kind]);
+        setChoices(old => ({ ...old, [kind]: id }));
+        setTracks(old => ({ ...old, [kind]: track }));
+      }
+      choosePoint(track, index, component);
+      const d = track.depth[index];
+      if (Number.isFinite(d) && (d < from || d > to)) {
+        const half = (to - from) / 2;
+        changeInterval(d - half, d + half);
+      }
+    } catch (e) { toast.error(message(e instanceof Error ? e.message : "UNKNOWN_ERROR")); }
   }
   function changeInterval(a: number, b: number) {
     const interval = boundedInterval(a, b, full);
@@ -625,7 +685,7 @@ export function Viewer({
     }
   }
   const trackKinds = [...kinds, ...extra],
-    opts = useMemo(() => options(meta), [meta]);
+    opts = useMemo(() => options(meta).filter(o => !scope || (o.lf === scope.lf && o.frame.key === scope.frame)), [meta, scope]);
   const volve = meta?.logicalFiles.some(
     (lf) =>
       String(lf.origin?.fieldName).toLowerCase() === "volve" &&
@@ -643,15 +703,14 @@ export function Viewer({
         ref={gallery}
         owner={owner}
         onOpen={(f) => {
-          galleryFiles.current.add(f);
           setSyncEnabled(false);
           requestFile(f);
         }}
       />
       {owner && file && meta && !busy && (
-        <details className="panel">
+        <details className="panel" onToggle={e => { if (e.currentTarget.open) setDraftActive(true); }}>
           <summary>{translate("Meus rascunhos")}</summary>
-          <DraftEditor
+          {draftActive && <DraftEditor
             key={meta.hash}
             owner={owner}
             snapshot={{
@@ -699,10 +758,13 @@ export function Viewer({
                   to: doc.zoom[1],
                 });
             }}
-          />
+          />}
         </details>
       )}
-      <div className="viewer-heading">
+      <div className="viewer-heading" onDragOver={e => e.preventDefault()} onDrop={e => {
+        e.preventDefault();
+        openSelection(Array.from(e.dataTransfer.files));
+      }}>
         <div>
           <LibraryLink className="breadcrumb" preserveUnsaved={dirty}>
             <ArrowLeft size={13} />
@@ -756,7 +818,7 @@ export function Viewer({
       {busy && (
         <div className="notice" role="status">
           <span>
-            {message(busy)} {progress && <small>{message(progress)}</small>}
+            <progress max={100} value={percent || undefined} aria-label={message(busy)} /> {message(busy)} {progress && <small>{message(progress)}</small>}
           </span>
           {busy.includes("DLIS") && (
             <button className="button compact" onClick={closeFile}>
@@ -812,6 +874,7 @@ export function Viewer({
       ) : (
         meta && (
           <>
+            <FrameSelector meta={meta} scope={scope} change={next => void mapFrame(meta, next)} />
             <div className="viewer-summary">
               <span className="badge valid">
                 {translate("Dados originais")}
@@ -839,6 +902,23 @@ export function Viewer({
                 "Visão geral por amostras próximas; amplie para inspecionar detalhes.",
               )}
             </p>
+            {file && <FileInspector key={meta.hash} file={file} meta={meta} scope={scope} point={point}
+              choices={choices} toggle={id => {
+                const present = Object.keys(choices).find(k => choices[k] === id);
+                if (present) {
+                  void setTrack(present, "");
+                  setExtra(old => old.filter(k => k !== present));
+                } else {
+                  const kind = "OTHER-" + id;
+                  setExtra(old => old.includes(kind) ? old : [...old, kind]);
+                  void setTrack(kind, id);
+                }
+              }} selected={selectedChannel} onSelect={setSelectedChannel} onPick={inspectSample} decode={decodeOriginal} />}
+            {file && publisher && ["publisher", "admin"].includes(publisher.role) &&
+              <details className="panel" onToggle={e => { if (e.currentTarget.open) setPublishing(true); }}>
+                <summary>{translate("Publicar DLIS")}</summary>
+                {publishing && <Publication initialUser={publisher} initialFile={file} />}
+              </details>}
             <div className="profile-mode-switch">
               <button
                 className="button"
@@ -1006,7 +1086,7 @@ export function Viewer({
                       <small>m</small>
                     </div>
                     <div className="depth-axis">
-                      {Array.from({ length: 11 }, (_, i) => (
+                      {Object.values(tracks).some(t => t.index.indices.length) && Array.from({ length: 11 }, (_, i) => (
                         <span key={i} style={{ top: i * 62 }}>
                           {number(from + ((to - from) * i) / 10, {
                             minimumFractionDigits: 2,
@@ -1077,20 +1157,10 @@ export function Viewer({
                         {t ? (
                           <>
                             <div className="track-scale">
-                              <span>
-                                {t.stride > 1
-                                  ? translate("Componente 0")
-                                  : number(scaleLimits(t, defaultScale(t))[0], {
-                                      maximumSignificantDigits: 4,
-                                    })}
-                              </span>
-                              <span>
-                                {t.stride > 1
-                                  ? t.stride - 1
-                                  : number(scaleLimits(t, defaultScale(t))[1], {
-                                      maximumSignificantDigits: 4,
-                                    })}
-                              </span>
+                              {(timeLimits(t) ?? (t.stride > 1 ? [0, t.stride-1] : scaleLimits(t, t.scale ?? defaultScale(t))))
+                                .slice().sort((a,b) => t.inverted ? b-a : a-b).map((v,i) =>
+                                  <span key={i}>{t.stride > 1 && !timeLimits(t) ? translate("Componente") + " " : ""}
+                                    {number(v,{maximumSignificantDigits:4})}{timeLimits(t) ? " µs" : ""}</span>)}
                             </div>
                             <TrackCanvas
                               track={t}
@@ -1117,6 +1187,7 @@ export function Viewer({
                               from={from}
                               to={to}
                               agc={agc}
+                              onStyle={style => setTracks(old => ({...old,[k]:{...old[k], ...style}}))}
                               onRange={(range) =>
                                 setTracks((old) => ({
                                   ...old,
@@ -1284,6 +1355,13 @@ export function Viewer({
                     </small>
                   </div>
                 )}
+                {points.length > 0 && <details className="pinned-readings">
+                  <summary>{translate("Pontos fixados")} ({points.length})</summary>
+                  <div className="inspector-scroll"><table className="technical-table">
+                    <thead><tr>{[translate("Profundidade"), translate("Canal"), translate("Valor bruto")].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                    <tbody>{points.map(p => <tr key={p.id}><td>{number(p.depth)} m</td><td>{p.channel}</td><td>{p.rawRepresentation} {p.unit}</td></tr>)}</tbody>
+                  </table></div>
+                </details>}
                 <div className="usit-legend">
                   <b>USIT · MRayl</b>
                   <p className="status-label">

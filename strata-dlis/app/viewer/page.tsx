@@ -11,5 +11,5 @@ export default async function Page({
   const p = await searchParams;
   const next = "/viewer" + (p.file ? "?file=" + encodeURIComponent(p.file) : "");
   const user=await profileForIdentity(await requireIdentity(next));
-  return <Shell active="viewer" initialUser={user}><Viewer owner={user.id} key={p.file||"local"} file={p.file}/></Shell>;
+  return <Shell active="viewer" initialUser={user}><Viewer publisher={user} owner={user.id} key={p.file||"local"} file={p.file}/></Shell>;
 }
