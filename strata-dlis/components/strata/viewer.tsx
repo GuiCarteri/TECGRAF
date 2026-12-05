@@ -15,7 +15,7 @@ import type {
   CalibrationForm,
 } from "@/lib/dlis/types";
 import type { LogPoint } from "@/lib/dlis/points";
-import type { PublicationFile, SavedAnalysis } from "@/lib/api-types";
+import type { PublicationFile, SavedAnalysis, UserProfile } from "@/lib/api-types";
 import { useState, useRef, useEffect, useEffectEvent, useMemo, useCallback } from "react";
 import {
   Upload,
@@ -87,6 +87,7 @@ import {
 import { FileInspector } from "./file-inspector";
 import type { SampleHit } from "./original-samples";
 import { timeLimits } from "@/lib/dlis/time-axis";
+import { Publication } from "./publish";
 import { FrameSelector, type FrameScope } from "./frame-selector";
 import { Waveform } from "./waveform";
 import { PointsTable } from "./points-table";
@@ -116,11 +117,13 @@ function depthNames(frame: FrameMetadata) {
 
 export function Viewer({
   file: remoteId,
-  owner,
+  owner, publisher,
 }: {
+  publisher?: UserProfile;
   file?: string;
   owner?: string;
 }) {
+  const [draftActive, setDraftActive] = useState(false), [publishing, setPublishing] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState("");
   const [scope, setScope] = useState<FrameScope>(null);
   const [percent, setPercent] = useState(0);
@@ -371,6 +374,8 @@ export function Viewer({
     }
     const g = ++generation.current;
     setScope(null);
+    setDraftActive(false);
+    setPublishing(false);
     if (!fileId) setSyncEnabled(false);
     setPercent(0);
     currentMeta.current = null;
@@ -695,9 +700,9 @@ export function Viewer({
         }}
       />
       {owner && file && meta && !busy && (
-        <details className="panel">
+        <details className="panel" onToggle={e => { if (e.currentTarget.open) setDraftActive(true); }}>
           <summary>{translate("Meus rascunhos")}</summary>
-          <DraftEditor
+          {draftActive && <DraftEditor
             key={meta.hash}
             owner={owner}
             snapshot={{
@@ -745,7 +750,7 @@ export function Viewer({
                   to: doc.zoom[1],
                 });
             }}
-          />
+          />}
         </details>
       )}
       <div className="viewer-heading">
@@ -888,6 +893,11 @@ export function Viewer({
             </p>
             {file && <FileInspector key={meta.hash} file={file} meta={meta} scope={scope} point={point}
               selected={selectedChannel} onSelect={setSelectedChannel} onPick={inspectSample} decode={decodeOriginal} />}
+            {file && publisher && ["publisher", "admin"].includes(publisher.role) &&
+              <details className="panel" onToggle={e => { if (e.currentTarget.open) setPublishing(true); }}>
+                <summary>{translate("Publicar DLIS")}</summary>
+                {publishing && <Publication initialUser={publisher} initialFile={file} />}
+              </details>}
             <div className="profile-mode-switch">
               <button
                 className="button"

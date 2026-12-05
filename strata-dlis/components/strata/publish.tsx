@@ -31,7 +31,7 @@ import {
 } from "@/lib/dlis/core.js";
 import { Thumbnail } from "./thumbnail";
 import { Pick } from "./controls";
-export function Publication({ initialUser: user }: { initialUser: UserProfile }) {
+export function Publication({ initialUser: user, initialFile }: { initialUser: UserProfile; initialFile?: File }) {
 
   const { translate, message, locale, number } = useI18n();
   const [file, setFile] = useState<File | null>(null),
@@ -99,12 +99,14 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
     }
     setBusy("Lendo metadados e validando os frames…");
     parser.current?.destroy();
-    try {
-      parser.current = new DlisClient((phase, percent) => {
+    const client = new DlisClient((phase, percent) => {
         setBusy(phase);
         setProgress(percent ?? 0);
       });
-      const m = await parser.current.inspect(f);
+      parser.current = client;
+    try {
+      const m = await client.inspect(f);
+      if (parser.current !== client || stop.current) return;
       const origins = m.logicalFiles.flatMap((l) =>
         l.origins?.length ? l.origins : l.origin ? [l.origin] : [],
       );
@@ -131,14 +133,19 @@ export function Publication({ initialUser: user }: { initialUser: UserProfile })
       setMeta(m);
       setStage(2);
     } catch (error) {
+      if (parser.current !== client || stop.current) return;
       const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
       fileError(f, reason);
     } finally {
-      parser.current?.destroy();
-      parser.current = null;
-      setBusy("");
+      client.destroy();
+      if (parser.current === client && !stop.current) {
+        parser.current = null;
+        setBusy("");
+      }
     }
   }
+  const openInitial = useEffectEvent((f: File) => { void read(f); });
+  useEffect(() => { if (initialFile && mayPublish(user.role)) openInitial(initialFile); }, [initialFile, user.role]);
   function fileError(f: File, reason: string) {
     setError(reason);
     setReports((prev) => [...prev, { name: f.name, reason }]);
