@@ -16,7 +16,7 @@ import type {
 } from "@/lib/dlis/types";
 import type { LogPoint } from "@/lib/dlis/points";
 import type { PublicationFile, SavedAnalysis } from "@/lib/api-types";
-import { useState, useRef, useEffect, useEffectEvent, useMemo } from "react";
+import { useState, useRef, useEffect, useEffectEvent, useMemo, useCallback } from "react";
 import {
   Upload,
   FileSearch,
@@ -84,6 +84,8 @@ import {
   defaultScale,
   scaleLimits,
 } from "@/lib/dlis/profile-curves";
+import { FileInspector } from "./file-inspector";
+import type { SampleHit } from "./original-samples";
 import { FrameSelector, type FrameScope } from "./frame-selector";
 import { Waveform } from "./waveform";
 import { PointsTable } from "./points-table";
@@ -118,6 +120,7 @@ export function Viewer({
   file?: string;
   owner?: string;
 }) {
+  const [selectedChannel, setSelectedChannel] = useState("");
   const [scope, setScope] = useState<FrameScope>(null);
   const [percent, setPercent] = useState(0);
   const mappingVersion = useRef(0);
@@ -312,6 +315,7 @@ export function Viewer({
   }
   async function mapFrame(m: DlisMetadata, next: FrameScope) {
     const version = ++mappingVersion.current;
+    setSelectedChannel("");
     setScope(next);
     for (const key of Object.keys(selVersions.current)) selVersions.current[key]++;
     setDecoding({});
@@ -516,6 +520,7 @@ export function Viewer({
       };
       const p = pointFromTrack(track, s, c, file, meta, cal);
       setPoint(p);
+      setSelectedChannel(track.id);
       if (pin) {
         setPoints((old) => [...old, p]);
         setDirty(true);
@@ -525,6 +530,24 @@ export function Viewer({
       const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
       toast.error(message(reason));
     }
+  }
+  const decodeOriginal = useCallback((lf: number, frame: string, channels: string[]) => {
+    if (!parser.current) return Promise.reject(new Error("Arquivo fechado."));
+    return parser.current.decode(lf, frame, channels);
+  }, []);
+  function inspectSample({source, result, index, component}: SampleHit) {
+    if (!source.depth) return;
+    const id = [source.lf, source.frame.key, source.channel.key].join("|");
+    const existing = Object.values(tracks).find(t => t.id === id);
+    try {
+      const track = existing ?? makeTrack(id, source.channel.kind, source.lf, source.frame, source.channel, result, source.depth);
+      choosePoint(track, index, component);
+      const d = track.depth[index];
+      if (Number.isFinite(d) && (d < from || d > to)) {
+        const half = (to - from) / 2;
+        changeInterval(d - half, d + half);
+      }
+    } catch (e) { toast.error(message(e instanceof Error ? e.message : "UNKNOWN_ERROR")); }
   }
   function changeInterval(a: number, b: number) {
     const interval = boundedInterval(a, b, full);
@@ -862,6 +885,8 @@ export function Viewer({
                 "Visão geral por amostras próximas; amplie para inspecionar detalhes.",
               )}
             </p>
+            {file && <FileInspector key={meta.hash} file={file} meta={meta} scope={scope} point={point}
+              selected={selectedChannel} onSelect={setSelectedChannel} onPick={inspectSample} decode={decodeOriginal} />}
             <div className="profile-mode-switch">
               <button
                 className="button"
