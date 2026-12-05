@@ -1,4 +1,6 @@
 export interface ChannelMetadata {
+  timeCoordinatesUs?: number[];
+  mnemonic?: string;
   statistics?: { count: number; missing: number; min: number | null; max: number | null; sentinels: number[] };
   key: string;
   name: string;
@@ -67,6 +69,7 @@ export interface DlisMetadata {
 }
 
 export interface DecodedFrame {
+  original?: Record<string, unknown[]>;
   frameCount: number;
   frameNumbers: Int32Array<ArrayBuffer>;
   data: Record<string, Float64Array<ArrayBuffer>>;

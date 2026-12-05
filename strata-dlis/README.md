@@ -188,3 +188,37 @@ A configuração segue as versões fixadas no lockfile. Exemplos upstream mais r
 ## Licenças
 
 Avisos de terceiros foram mantidos em `lib/vendor/dlis-parser/` e `vendor/`. Um aviso do plugin de infraestrutura anteriormente incluído foi preservado como registro legal, embora seu código não seja mais utilizado. Não foram criados créditos de autoria humana.
+
+## Abrir e inspecionar um DLIS local
+
+No Visualizador, use **Abrir DLIS**, **Selecionar arquivo DLIS** ou arraste o arquivo até a zona de seleção. Vários arquivos aparecem na **Galeria da pasta local**. Abra o perfil desejado. O Web Worker lê o conteúdo no navegador. A sincronização da conta precisa ser habilitada para cada arquivo local. Em **Meus rascunhos**, a opção **Novo rascunho** guarda uma revisão privada vinculada ao usuário e ao hash do arquivo. Usuários com permissão de publicação podem abrir **Publicar DLIS**, conferir o formulário preenchido e confirmar o envio para revisão.
+
+O **Resumo do arquivo** apresenta as origens e o intervalo de profundidade medido. O modo inicial combina canais disponíveis e dá preferência ao mnemônico exato e à ordem registrada. Os seletores de arquivo lógico e frame isolam uma aquisição. A tabela de canais permite buscar e ordenar. Em **Amostras originais**, selecione um canal e um componente, clique na linha ou digite uma profundidade. O cursor acompanha a amostra e a tabela acompanha a leitura do gráfico. CSV preserva os indicadores de valor nulo encontrados no arquivo, JSON contém os metadados e o PNG registra o intervalo da faixa. A escala das curvas escalares é configurável. USIT mantém a paleta científica.
+
+### Modelo e limites
+
+`DlisFile → LogicalFile → Frame → Channel`. Cada arquivo físico tem um SUL e um SHA-256. Objetos explícitos e suas referências pertencem a um arquivo lógico. Um frame relaciona canais por origem, cópia e mnemônico. Um canal tem unidade, dimensões e valores na ordem de aquisição. Identificadores repetidos entre frames ou arquivos lógicos são independentes. Mnemônicos repetidos dentro do frame são qualificados na inspeção. As estatísticas contam linhas e componentes separadamente. A porcentagem de nulos usa como denominador o total de componentes. O gráfico mostra lacunas para valores não finitos ou sentinelas reconhecidas. O CSV mantém as sentinelas para auditoria.
+
+- RP66 V1 com SUL e registros visíveis, até 512 MiB por arquivo. O consumo de memória depende das dimensões e dos canais abertos. Contêineres de fita externos, volumes que precisam ser concatenados e FDATA criptografado exigem tratamento prévio.
+- A árvore preserva os conjuntos explícitos lidos, inclusive de fabricantes. Extensões proprietárias opacas podem gerar avisos. Canais sem profundidade identificável podem ser consultados na tabela. A geração de curvas exige medidas numéricas e uma unidade de profundidade conhecida.
+- Profundidade no gráfico em metros, com unidade original ou metros na tabela. VDL usa tempo quando há um AXIS temporal com coordenadas e unidades declaradas ou quando o usuário associa um canal temporal compatível. Sem coordenadas físicas, o eixo indica os componentes na ordem de gravação. Matrizes com vários eixos são exibidas pela ordem linear dos componentes.
+- A ausência de um canal de cimentação fica indicada na própria faixa. Uma referência de calibração precisa ser confirmada antes de interpretar os limiares.
+
+### Verificação reproduzível
+
+Na raiz do repositório, use Node.js 22.18 ou superior, execute `npm run setup` e depois `npm run dev`. Abra `http://localhost:5173/viewer` e entre com sua conta. O arquivo **strata-dlis/tests/fixtures/synthetic-inspector.dlis** é sintético, tem dois arquivos lógicos e pode ser usado sem dados de campo.
+
+```sh
+npm run lint
+npm run typecheck
+npm run i18n:check
+npm test
+npm run build
+cd strata-dlis
+./node_modules/.bin/playwright install chromium
+npm run test:browser:inspector
+npm run test:browser:scientific
+npm run test:browser:publications
+```
+
+Para comparação opcional com arquivos autorizados, defina `DLIS_TEST_DIR` como o diretório local e `DLIS_REFERENCE_PYTHON` como o caminho do Python com `science/requirements.txt` instalado e execute `npm run test:browser:real`. Esta regressão espera quatro faixas nas amostras de campo. Pode-se indicar um Chromium já instalado com `PLAYWRIGHT_EXECUTABLE_PATH`.

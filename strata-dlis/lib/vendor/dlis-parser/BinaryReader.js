@@ -154,6 +154,16 @@ export class BinaryReader {
    * @param {number} rc  Representation code (use RC enum).
    * @returns {*}
    */
+  sampleValue(rc) {
+    if (rc === RC.FSING1 || rc === RC.FSING2 || rc === RC.FDOUB1 || rc === RC.FDOUB2) {
+      const read = rc === RC.FSING1 || rc === RC.FSING2 ? () => this.f32() : () => this.f64();
+      const value = read(), bounds = [read()];
+      if (rc === RC.FSING2 || rc === RC.FDOUB2) bounds.push(read());
+      return { value, bounds };
+    }
+    return this.val(rc);
+  }
+
   val(rc) {
     switch (rc) {
       case RC.FSHORT: return this.fshort();

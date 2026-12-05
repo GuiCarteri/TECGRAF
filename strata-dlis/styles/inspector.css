@@ -1,22 +1,113 @@
-.inspector { display: grid; gap: .8rem; min-width: 0; margin-block: 1rem; color: var(--foreground); background: var(--card); }
-.inspector > *, .inspector-controls > label { min-width: 0; max-width: 100%; }
-.inspector select, .inspector-controls select { max-width: 100%; text-overflow: ellipsis; }
-.inspector .meta-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.65rem; }
-.inspector dd, .inspector pre { overflow-wrap:anywhere; white-space:pre-wrap; }
-.inspector details { overflow-x:auto; border-top:1px solid var(--border); padding-block:.5rem; }
-.inspector details details { margin-inline-start:1rem; }
-.inspector summary, .inspector th button { cursor:pointer; font-weight:600; }
-.inspector .button { justify-self:start; }
-.inspector-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.7rem; margin-block:.5rem; }
-.inspector-controls label { display:grid; gap:.25rem; }
-.inspector-controls label:has([type=checkbox]) { display:flex; align-items:center; }
-.inspector select, .inspector input, .inspector-controls select, .track-tools select { background:var(--card); color:var(--foreground); border:1px solid var(--input); border-radius:.3rem; padding:.3rem; }
-.inspector :focus-visible, .inspector-controls :focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
-.inspector-scroll,.sample-viewport { overflow:auto; max-width:100%; }
-.sample-viewport { height:324px; border:1px solid var(--border); }
-.sample-viewport table { border-collapse:separate; border-spacing:0; width:100%; }
-.sample-viewport thead { position:sticky; top:0; background:var(--card); }
-.sample-viewport tr:not([aria-hidden]) { height:36px; }
-.sample-viewport tbody tr[data-selected=true] { color:var(--foreground); background:var(--accent); outline:1px solid var(--ring); outline-offset:-1px; }
-.sample-viewport td { padding:0 .4rem; white-space:nowrap; }
-.sample-viewport td button { text-decoration:underline; min-height:28px; }
+.inspector {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  margin-block: 1rem;
+  color: var(--foreground);
+  background: var(--card);
+}
+.inspector > *,
+.inspector-controls > label {
+  min-width: 0;
+  max-width: 100%;
+}
+.inspector select,
+.inspector-controls select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.inspector .meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+}
+.inspector dd,
+.inspector pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.inspector details {
+  overflow-x: auto;
+  border-top: 1px solid var(--border);
+  padding-block: 0.5rem;
+}
+.inspector details details {
+  margin-inline-start: 1rem;
+}
+.inspector summary,
+.inspector th button {
+  cursor: pointer;
+  font-weight: 600;
+}
+.inspector .button {
+  justify-self: start;
+}
+.inspector-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.7rem;
+  margin-block: 0.5rem;
+}
+.inspector-controls label {
+  display: grid;
+  gap: 0.25rem;
+}
+.inspector-controls label:has([type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+.inspector select,
+.inspector input,
+.inspector-controls select,
+.track-tools select {
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--input);
+  border-radius: 0.3rem;
+  padding: 0.3rem;
+}
+.inspector :focus-visible,
+.inspector-controls :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.inspector-scroll,
+.sample-viewport {
+  overflow: auto;
+  max-width: 100%;
+}
+.sample-viewport {
+  height: 324px;
+  border: 1px solid var(--border);
+}
+.sample-viewport table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+.sample-viewport thead {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+}
+.sample-viewport tr:not([aria-hidden]) {
+  height: 36px;
+}
+.sample-viewport tbody tr[data-selected="true"] {
+  color: var(--foreground);
+  background: var(--accent);
+  outline: 1px solid var(--ring);
+  outline-offset: -1px;
+}
+.sample-viewport td {
+  padding: 0 0.4rem;
+  white-space: nowrap;
+}
+.sample-viewport td button {
+  text-decoration: underline;
+  min-height: 28px;
+}
+.pinned-readings .inspector-scroll {
+  max-height: 12rem;
+}

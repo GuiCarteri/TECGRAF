@@ -15,10 +15,10 @@ import { Help } from "@/components/strata/help";
 import { LoginContent } from "@/components/auth/login-content";
 import "@/app/globals.css";
 const route = location.pathname.slice(1) || "library";
-const profile = ["account", "publish"].includes(route) ? (await api<{ user: UserProfile }>("me")).user : null;
+const profile = ["account", "publish", "viewer"].includes(route) ? (await api<{ user: UserProfile }>("me")).user : null;
 const pages: Record<string, React.ReactNode> = {
   library: <Library />,
-  viewer: <Viewer />,
+  viewer: <Viewer owner={profile?.id} publisher={profile ?? undefined} />,
   account: profile && <Account initialUser={profile} />,
   admin: route === "admin" ? <Admin initialFiles={((await api<{files: PublicationFile[]}>("admin/files")).files ?? []).map(adminFileSummary)} initialUsers={(await api<{users: UserProfile[]}>("admin/users")).users ?? []} /> : null,
   publish: profile && <Publication initialUser={profile} />,

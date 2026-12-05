@@ -1,3 +1,5 @@
+import { declaredTimeAxes } from "./declared-axis.js";
+import { duplicateNames } from "../vendor/dlis-parser/parser.js";
 import { extractMetadata, validity } from "./core.js";
 
 // One pass through each numeric frame. The observer retains aggregates only,
@@ -6,21 +8,48 @@ import { extractMetadata, validity } from "./core.js";
 export function viewerMetadata(parsed, progress) {
   const metadata = extractMetadata(parsed);
   metadata.storageLabel = parsed.sul;
-  const total = metadata.logicalFiles.reduce((sum, lf) => sum + lf.frames.length, 0);
+  const total = metadata.logicalFiles.reduce(
+    (sum, lf) => sum + lf.frames.length,
+    0,
+  );
   let done = 0;
   for (const lf of metadata.logicalFiles) {
     const source = parsed.logicalFiles[lf.index];
     lf.objectSets = source.objectSets;
+    const axes = declaredTimeAxes(source.objectSets);
     lf.channelCount = source.channels.size;
     for (const frame of lf.frames) {
-      const byKey = new Map(frame.channels.map(channel => [channel.key, {
-        count: 0, missing: 0, min: null, max: null, sentinels: new Set(),
-      }]));
+      const duplicates = duplicateNames(frame.channels);
+      for (const channel of frame.channels) {
+        if (axes.has(channel.key))
+          channel.timeCoordinatesUs = axes.get(channel.key);
+        if (duplicates.has(channel.name)) {
+          channel.mnemonic = channel.name;
+          channel.name = channel.key;
+        }
+      }
+      const byKey = new Map(
+        frame.channels.map((channel) => [
+          channel.key,
+          {
+            count: 0,
+            missing: 0,
+            min: null,
+            max: null,
+            sentinels: new Set(),
+          },
+        ]),
+      );
       try {
         const decoded = source.frames.get(frame.key).decode({
+          qualify: true,
           observe(key, value) {
             const s = byKey.get(key);
             s.count++;
+            if (typeof value !== "number") {
+              if (value == null) s.missing++;
+              return;
+            }
             if (validity(value) !== "Válido") {
               s.missing++;
               if (Number.isFinite(value)) s.sentinels.add(value);

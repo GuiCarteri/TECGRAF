@@ -344,12 +344,7 @@ export function Viewer({
             (k === "GR" && /^GR_/.test(o.channel.name)) ||
             (k === "USIT" && o.channel.name === "AIBK"),
         );
-        const chosen =
-          exact.length === 1
-            ? exact[0]
-            : matches.length === 1
-              ? matches[0]
-              : null;
+        const chosen = exact[0] ?? matches[0];
         if (version !== mappingVersion.current || m !== currentMeta.current) return;
         if (chosen) await setTrack(k, chosen.value, m);
       }
@@ -361,6 +356,13 @@ export function Viewer({
         setExtra((previous) => [...previous, kind]);
         await setTrack(kind, matches[0].value, m);
         if (version !== mappingVersion.current || m !== currentMeta.current) return;
+      }
+      if (!opts.some(o => kinds.includes(o.channel.kind) || known.includes(curveFamily(o.channel)))) {
+        const fallback = opts.find(o => o.channel.kind !== "DEPTH" && defaultDepthChannel(o.frame) && o.channel.statistics?.min != null);
+        if (fallback) {
+          setExtra(["OTHER1"]);
+          await setTrack("OTHER1", fallback.value, m);
+        }
       }
   }
   async function loadFile(f: File, fileId?: string) {
@@ -547,6 +549,12 @@ export function Viewer({
     const existing = Object.values(tracks).find(t => t.id === id);
     try {
       const track = existing ?? makeTrack(id, source.channel.kind, source.lf, source.frame, source.channel, result, source.depth);
+      if (!existing && source.channel.statistics?.min != null) {
+        const kind = "OTHER-" + id;
+        setExtra(old => old.includes(kind) ? old : [...old, kind]);
+        setChoices(old => ({ ...old, [kind]: id }));
+        setTracks(old => ({ ...old, [kind]: track }));
+      }
       choosePoint(track, index, component);
       const d = track.depth[index];
       if (Number.isFinite(d) && (d < from || d > to)) {
@@ -753,7 +761,10 @@ export function Viewer({
           />}
         </details>
       )}
-      <div className="viewer-heading">
+      <div className="viewer-heading" onDragOver={e => e.preventDefault()} onDrop={e => {
+        e.preventDefault();
+        openSelection(Array.from(e.dataTransfer.files));
+      }}>
         <div>
           <LibraryLink className="breadcrumb" preserveUnsaved={dirty}>
             <ArrowLeft size={13} />
@@ -892,7 +903,17 @@ export function Viewer({
               )}
             </p>
             {file && <FileInspector key={meta.hash} file={file} meta={meta} scope={scope} point={point}
-              selected={selectedChannel} onSelect={setSelectedChannel} onPick={inspectSample} decode={decodeOriginal} />}
+              choices={choices} toggle={id => {
+                const present = Object.keys(choices).find(k => choices[k] === id);
+                if (present) {
+                  void setTrack(present, "");
+                  setExtra(old => old.filter(k => k !== present));
+                } else {
+                  const kind = "OTHER-" + id;
+                  setExtra(old => old.includes(kind) ? old : [...old, kind]);
+                  void setTrack(kind, id);
+                }
+              }} selected={selectedChannel} onSelect={setSelectedChannel} onPick={inspectSample} decode={decodeOriginal} />}
             {file && publisher && ["publisher", "admin"].includes(publisher.role) &&
               <details className="panel" onToggle={e => { if (e.currentTarget.open) setPublishing(true); }}>
                 <summary>{translate("Publicar DLIS")}</summary>
@@ -1334,6 +1355,13 @@ export function Viewer({
                     </small>
                   </div>
                 )}
+                {points.length > 0 && <details className="pinned-readings">
+                  <summary>{translate("Pontos fixados")} ({points.length})</summary>
+                  <div className="inspector-scroll"><table className="technical-table">
+                    <thead><tr>{[translate("Profundidade"), translate("Canal"), translate("Valor bruto")].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                    <tbody>{points.map(p => <tr key={p.id}><td>{number(p.depth)} m</td><td>{p.channel}</td><td>{p.rawRepresentation} {p.unit}</td></tr>)}</tbody>
+                  </table></div>
+                </details>}
                 <div className="usit-legend">
                   <b>USIT · MRayl</b>
                   <p className="status-label">

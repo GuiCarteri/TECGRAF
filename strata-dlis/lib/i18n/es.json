@@ -701,5 +701,9 @@
   "Nenhum objeto DLIS reconhecido.": "No se reconoció ningún objeto DLIS.",
   "Frame de aquisição": "Frame de adquisición",
   "Componente sem profundidade associada": "Componente sin profundidad asociada",
-  "Rótulo da unidade de armazenamento (SUL)": "Etiqueta de unidad de almacenamiento (SUL)"
+  "Rótulo da unidade de armazenamento (SUL)": "Etiqueta de unidad de almacenamiento (SUL)",
+  "Outros canais": "Otros canales",
+  "Mostrar na faixa": "Mostrar en la pista",
+  "Ocultar faixa": "Ocultar pista",
+  "Pontos fixados": "Puntos fijados"
 }

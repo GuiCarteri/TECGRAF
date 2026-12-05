@@ -80,7 +80,7 @@ self.onmessage = async ({ data }) => {
         id,
         progress: "Decodificando canais selecionados…",
       });
-      const result: DecodedFrame | null = frame.decode({ channels });
+      const result: DecodedFrame | null = frame.decode({ channels, qualify: true });
       if (!result?.frameCount)
         throw new Error(
           "Frame não pôde ser decodificado ou não contém amostras.",

@@ -28,6 +28,7 @@
     "test:browser": "node tests/run-browser.mjs",
     "test:ssr": "node tests/ssr.mjs",
     "test:browser:scientific": "node tests/run-browser.mjs tests/scientific-browser.mjs",
+    "test:browser:inspector": "node tests/run-browser.mjs tests/inspector-browser.mjs",
     "test:browser:real": "node tests/run-browser.mjs tests/real-browser.mjs",
     "test:python": "python3 -m unittest discover -s science -p test_science.py",
     "test:reference": "python3 scripts/verify-reference.py",

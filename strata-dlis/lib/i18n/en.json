@@ -701,5 +701,9 @@
   "Nenhum objeto DLIS reconhecido.": "No recognized DLIS objects were found.",
   "Frame de aquisição": "Acquisition frame",
   "Componente sem profundidade associada": "Component without associated depth",
-  "Rótulo da unidade de armazenamento (SUL)": "Storage Unit Label (SUL)"
+  "Rótulo da unidade de armazenamento (SUL)": "Storage Unit Label (SUL)",
+  "Outros canais": "Other channels",
+  "Mostrar na faixa": "Show in track",
+  "Ocultar faixa": "Hide track",
+  "Pontos fixados": "Pinned points"
 }

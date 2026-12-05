@@ -26,7 +26,7 @@ export function pointFromTrack(
     timeUs: number | null;
     azimuth: number | null;
     microDebonding: string | null;
-  } = { timeUs: null, azimuth: null, microDebonding: null };
+  } = { timeUs: track.timeName ? null : track.declaredTime?.[component] ?? null, azimuth: null, microDebonding: null };
   for (const [key, name] of [
     ["timeUs", track.timeName],
     ["azimuth", track.azimuthName],

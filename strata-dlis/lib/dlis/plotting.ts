@@ -36,6 +36,7 @@ export type Track = {
   scale?: Scale;
   color?: string;
   inverted?: boolean;
+  declaredTime?: Float64Array;
   timeName?: string;
   azimuthName?: string;
 };
@@ -96,11 +97,8 @@ export function makeTrack(
           rawRange[1] + Math.max(1, Math.abs(rawRange[1]) * 0.01),
         ]
       : rawRange;
-  const time = kind === "VDL" && channel.dimension.filter(n => n > 1).length === 1
-    ? frame.channels.filter(c => c.key !== channel.key && /^(us|µs|μs)$/i.test(c.units) && result.strides[c.name] === stride)
-    : [];
   return {
-    timeName: time.length === 1 ? time[0].name : undefined,
+    declaredTime: kind === "VDL" && channel.timeCoordinatesUs?.length === stride ? Float64Array.from(channel.timeCoordinatesUs) : undefined,
     id,
     kind,
     lf,
