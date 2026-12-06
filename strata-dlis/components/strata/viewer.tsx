@@ -821,13 +821,15 @@ export function Viewer({
                 {opts.length} {translate("canais disponíveis")}
               </span>
               <span>{formatBytes(file?.size || 0, locale)}</span>
-              <label className="row">
-                <Switch
-                  checked={syncEnabled}
-                  onCheckedChange={setSyncEnabled}
-                />
-                {translate("Sincronizar histórico na conta")}
-              </label>
+              {owner && (
+                <label className="row">
+                  <Switch
+                    checked={syncEnabled}
+                    onCheckedChange={setSyncEnabled}
+                  />
+                  {translate("Sincronizar histórico na conta")}
+                </label>
+              )}
             </div>
             <p className="privacy-note">
               {translate(

@@ -11,7 +11,7 @@ export interface UserProfile {
 
 export interface PublicationFile extends CatalogFile {
   hash: string;
-  status: "pending" | "review" | "validated" | "archived" | "deleting";
+  status: "draft" | "pending" | "review" | "validated" | "archived" | "deleting";
   visibility?: string | null;
   authorization: number;
   review_note: string | null;

@@ -18,7 +18,7 @@ async function Protected({ params }: { params: Record<string, string> }) {
   const user = await profileForIdentity(await requireIdentity(next));
   return (
     <Shell active="publish" initialUser={user}>
-      <Publication initialUser={user} />
+      <Publication initialUser={user} draftId={params.draft} />
     </Shell>
   );
 }

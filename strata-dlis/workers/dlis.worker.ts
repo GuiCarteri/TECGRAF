@@ -5,6 +5,8 @@ import { sha256 as streamingHash } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { DecodedFrame } from "../lib/dlis/types";
 let dlis: DLISFile | null = null;
+// Avisa o cliente que o módulo carregou: sem este sinal a leitura falha com erro visível.
+self.postMessage({ ready: true });
 self.onmessage = async ({ data }) => {
   const { id, type, logicalFileIndex, frameKey, channels } = data;
   try {
