@@ -7,6 +7,7 @@ import {
 } from "@/lib/model/well-assessment";
 import { QualityAudit } from "./curve-quality";
 import { useI18n } from "@/lib/i18n/provider";
+import { useHydrated } from "./use-hydrated";
 import { LibraryLink } from "./shell";
 import type {
   DlisMetadata,
@@ -117,6 +118,7 @@ export function Viewer({
   file?: string;
   owner?: string;
 }) {
+  const hydrated = useHydrated();
   const galleryFiles = useRef(new WeakSet<File>());
   const gallery = useRef<LocalGalleryHandle>(null);
   const [display, setDisplay] = useState(defaultDisplay),
@@ -444,16 +446,6 @@ export function Viewer({
     element.value = "";
     openSelection(files);
   }
-  const resumeSelection = useEffectEvent(() => {
-    if (input.current?.files?.length) takeSelection(input.current);
-  });
-  useEffect(() => { resumeSelection(); }, []);
-  function activatePicker(event: React.KeyboardEvent<HTMLLabelElement>) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      input.current?.click();
-    }
-  }
   function requestFile(f?: File) {
     if (!f) return;
     if (dirty) {
@@ -722,6 +714,7 @@ export function Viewer({
         </div>
         <div className="row">
           <input
+            disabled={!hydrated}
             id="viewer-file"
             ref={input}
             type="file"
@@ -732,10 +725,15 @@ export function Viewer({
             hidden
             onChange={(e) => takeSelection(e.currentTarget)}
           />
-          <label className="button" htmlFor="viewer-file" role="button" tabIndex={0} onKeyDown={activatePicker}>
+          <button
+            type="button"
+            className="button"
+            disabled={!hydrated}
+            onClick={() => input.current?.click()}
+          >
             <Upload size={16} />
             {translate("Abrir DLIS")}
-          </label>
+          </button>
           {file && (
             <button
               className="button"
@@ -770,7 +768,9 @@ export function Viewer({
           {message(error)}
         </div>
       )}
-      {!meta && !busy ? (
+      {!hydrated && !busy ? (
+        <div className="notice" role="status">{translate("Carregando…")}</div>
+      ) : !meta && !busy ? (
         <div className="viewer-empty">
           <div
             className="upload-zone"
@@ -785,13 +785,14 @@ export function Viewer({
             <p>
               {translate("Selecione ou arraste arquivos DLIS. Se escolher vários, abra o perfil desejado na galeria.")}
             </p>
-            <label
+            <button
+              type="button"
               className="button primary"
-              htmlFor="viewer-file" role="button" tabIndex={0} onKeyDown={activatePicker}
+              onClick={() => input.current?.click()}
             >
               <Upload size={16} />
               {translate("Selecionar arquivo DLIS")}
-            </label>
+            </button>
             <span className="status-label">
               {translate(
                 "O arquivo local é processado no seu navegador. Ele não é publicado.",
@@ -821,13 +822,15 @@ export function Viewer({
                 {opts.length} {translate("canais disponíveis")}
               </span>
               <span>{formatBytes(file?.size || 0, locale)}</span>
-              <label className="row">
-                <Switch
-                  checked={syncEnabled}
-                  onCheckedChange={setSyncEnabled}
-                />
-                {translate("Sincronizar histórico na conta")}
-              </label>
+              {owner && (
+                <label className="row">
+                  <Switch
+                    checked={syncEnabled}
+                    onCheckedChange={setSyncEnabled}
+                  />
+                  {translate("Sincronizar histórico na conta")}
+                </label>
+              )}
             </div>
             <p className="privacy-note">
               {translate(

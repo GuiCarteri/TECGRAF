@@ -279,6 +279,7 @@ export function Account({ initialUser }: { initialUser: UserProfile }) {
                         <span className="badge">
                           {
                             {
+                              draft: translate("Rascunho"),
                               pending: translate("Pendente"),
                               review: translate("Revisão necessária"),
                               validated: translate("Validado"),
@@ -289,6 +290,14 @@ export function Account({ initialUser }: { initialUser: UserProfile }) {
                         </span>
                         {f.review_note && <p>{f.review_note}</p>}
                       </div>
+                      {f.status === "draft" && (
+                        <a
+                          className="button compact primary"
+                          href={"/publish?draft=" + f.id}
+                        >
+                          {translate("Continuar edição")}
+                        </a>
+                      )}
                       <a
                         className="button compact"
                         href={"/viewer?file=" + f.id}

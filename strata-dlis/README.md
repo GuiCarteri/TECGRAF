@@ -50,6 +50,7 @@ Se aparecer **Autenticação indisponível**, preencha `SUPABASE_URL` e `SUPABAS
 | --- | --- |
 | `SUPABASE_URL` | URL HTTPS do projeto próprio, sem `/auth/v1` no final. |
 | `SUPABASE_ANON_KEY` | Chave pública do projeto, enviada no header `apikey`. O nome da variável é histórico. Não use `service_role` ou chave secreta; homologue o tipo de chave com seu Supabase. |
+| `ALLOWED_ORIGINS` | Opcional. Origens extras confiáveis (separadas por vírgula), p.ex. a URL pública da porta no Codespaces. |
 | `ADMIN_USER_IDS` | Lista opcional de UUIDs Supabase confirmados, separados por vírgulas, para inicializar novos administradores. Nunca e-mails. |
 
 Mesmo a chave pública deve ser configurada no ambiente, não embutida no repositório. Credenciais administrativas Cloudflare/Supabase, tokens de CI e evidências de titularidade não pertencem ao código.
@@ -188,3 +189,10 @@ A configuração segue as versões fixadas no lockfile. Exemplos upstream mais r
 ## Licenças
 
 Avisos de terceiros foram mantidos em `lib/vendor/dlis-parser/` e `vendor/`. Um aviso do plugin de infraestrutura anteriormente incluído foi preservado como registro legal, embora seu código não seja mais utilizado. Não foram criados créditos de autoria humana.
+
+## Atualização de dez/2026
+- Leitor DLIS com verificação de início e tempo limite (sem falha silenciosa); o Visualizador abre arquivo local sem login.
+- **Rascunhos de publicação** (`status = draft`): "Salvar como rascunho" em Publicar, continuar em Minha conta (`/publish?draft=<id>`).
+- Origem confiável (`ALLOWED_ORIGINS`, host encaminhado do Codespaces), SHA-256 nativo no servidor, `requestId` nos erros, trilha de auditoria (`audit_log`), último administrador protegido e cabeçalhos de segurança (`next.config.ts`).
+- Migração nova: `drizzle/0005_rascunhos_auditoria.sql` (`pnpm db:migrate:local`).
+- Promover conta: `node scripts/promote-admin.mjs <uuid-supabase> admin`.

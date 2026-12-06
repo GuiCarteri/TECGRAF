@@ -1,3 +1,4 @@
+import { testDlisSelection } from "./dlis-selection-browser.mjs";
 import {testPublishedWell,testRealWells} from "./well-tree-browser.mjs";
 import {testLanding} from "./landing-browser.mjs";
 import assert from "node:assert/strict";
@@ -284,33 +285,14 @@ try {
     wellName: expectedWell,
     catalogDetails: true,
   });
-  // A escolha deve sobreviver ao intervalo entre o HTML inicial e o início do React.
-  const early = await ctx.newPage();
-  const gate = Promise.withResolvers();
-  await early.route("**/*", async route => {
-    if (route.request().resourceType() === "script") await gate.promise;
-    await route.continue();
-  });
-  try {
-    await early.goto(base + "/viewer", { waitUntil: "commit" });
-    const [chooser] = await Promise.all([
-      early.waitForEvent("filechooser"),
-      early.locator('label[for="viewer-file"]').last().click(),
-    ]);
-    await chooser.setFiles({name:"early.dlis", mimeType:"application/octet-stream", buffer:bytes});
-    gate.resolve();
-    await early.locator(".track-plot canvas").first().waitFor();
-    console.log("PASS seleção de arquivo antes da hidratação e leitura após o início do React.");
-  } finally {
-    gate.resolve();
-    await early.close();
-  }
+  await testDlisSelection(guest, base, "viewer");
+  await testDlisSelection(ctx, base, "publish");
   const viewerTab=await ctx.newPage();
   await viewerTab.goto(base+"/viewer");
   const gallery = viewerTab.locator("details").filter({has: viewerTab.getByText("Galeria da pasta local", {exact: true})}).first();
   const writes=[];
   viewerTab.on("request",r=>{if(["POST","PUT"].includes(r.method())&&r.url().includes("/api/"))writes.push(r.url());});
-  await viewerTab.locator("#viewer-file").setInputFiles([
+  await viewerTab.locator("#viewer-file:enabled").setInputFiles([
     {name:"broken.dlis", mimeType:"application/octet-stream", buffer:Buffer.alloc(86)},
     {name:"local-only.dlis", mimeType:"application/octet-stream", buffer:bytes},
   ]);
@@ -332,6 +314,12 @@ try {
   assert.ok(synced.drafts.some(d=>d.document.notes==="Nota offline"));
   await viewerTab.close();
   console.log("PASS galeria local sem envio, abertura no visualizador, rascunho offline e sincronização.");
+  const uploadRequests = [];
+  const recordUpload = (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/uploads"))
+      uploadRequests.push(request.method());
+  };
+  page.on("request", recordUpload);
   const [uploadChooser] = await Promise.all([
     page.waitForEvent("filechooser"),
     page.getByText("Selecione seu arquivo DLIS", { exact: true }).click(),
@@ -362,6 +350,9 @@ try {
   await page.getByRole("checkbox").nth(0).click();
   await page.getByRole("checkbox").nth(1).click();
   await page.getByRole("button", { name: "Revisar publicação" }).click();
+  await page.getByRole("button", { name: "Enviar para aprovação" }).waitFor();
+  assert.deepEqual(uploadRequests, [], "A seleção e a revisão são locais.");
+  page.off("request", recordUpload);
   let completions = 0;
   await page.route("**/api/uploads/*/complete", async (route) => {
     completions++;

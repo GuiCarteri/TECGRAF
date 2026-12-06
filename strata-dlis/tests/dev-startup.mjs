@@ -78,7 +78,15 @@ try {
     assert.equal((await request(path)).status, 200, path);
   }
   assert.deepEqual(JSON.parse((await request("/api/me")).text), { user: null });
-  for (const path of ["/viewer", "/publish", "/account", "/admin"]) {
+  // Arquivos locais são lidos só no navegador: o visualizador abre sem login.
+  assert.equal((await request("/viewer")).status, 200, "/viewer");
+  const remote = await request("/viewer?file=abc");
+  assert.equal(remote.status, 307, "/viewer?file=abc");
+  assert.equal(
+    new URL(remote.headers.location, "https://" + host).searchParams.get("next"),
+    "/viewer?file=abc",
+  );
+  for (const path of ["/publish", "/account", "/admin"]) {
     const response = await request(path);
     assert.equal(response.status, 307, path);
     const login = new URL(response.headers.location, "https://" + host);

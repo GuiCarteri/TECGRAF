@@ -43,6 +43,7 @@ export const files = sqliteTable(
     uniqueIndex("files_hash_unique").on(t.hash),
     index("files_catalog_idx").on(t.status, t.visibility),
     index("files_owner_idx").on(t.ownerId),
+    index("files_owner_status_idx").on(t.ownerId, t.status),
   ],
 );
 export const uploads = sqliteTable("uploads", {
@@ -208,3 +209,16 @@ export const interfacePreferences = sqliteTable("interface_preferences", {
   locale: text("locale"),
   theme: text("theme"),
 });
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: text("id").primaryKey(),
+    actorId: text("actor_id").notNull(),
+    action: text("action").notNull(),
+    target: text("target"),
+    detail: text("detail"),
+    requestId: text("request_id"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("audit_log_created_idx").on(t.createdAt)],
+);

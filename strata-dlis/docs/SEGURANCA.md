@@ -30,3 +30,16 @@ Para execução integral interna, adaptar banco/identidade/armazenamento em `lib
 Nenhum servidor MCP foi implementado. Futuras funções `catalog.list/describe` e `analysis.list/describe` devem consultar resultados já processados com identidade do usuário, escopo de empresa/projeto, limites e auditoria. Modelo não ganha privilégios de administrador, shell/SQL livre ou acesso automático ao acervo.
 
 DLIS, tokens e resultados confidenciais não saem do ambiente por padrão. Claude externo exigiria decisão institucional explícita sobre dados/contrato/retenção e exportação por tarefa. Modelo local pode usar os mesmos contratos autorizados com egresso bloqueado. Não se exige contratação/chave de IA para esta entrega.
+
+## Reforço de segurança (dez/2026)
+| Controle | Onde |
+|---|---|
+| Cabeçalhos `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP; em produção também HSTS e CSP | `next.config.ts` (teste de integração confere no Worker de produção) |
+| CSP mantém `'unsafe-inline'` em scripts por exigência da hidratação RSC/Vinext; migrar para nonce é pendência | `next.config.ts` |
+| Origem confiável: `ALLOWED_ORIGINS`, host encaminhado só em host local, `Origin: null` recusado | `lib/server/auth.ts` |
+| Trilha de auditoria (mudança de papel, revisão de arquivos) | tabela `audit_log` (migração 0005) |
+| Último administrador não pode ser rebaixado | `lib/server/handlers.ts` |
+| Rascunhos de publicação: só o dono edita/envia/exclui; administrador não os lista nem aprova | `lib/server/handlers.ts` |
+| `requestId` nos erros da API | `lib/server/handlers.ts` |
+
+Não feito: Turnstile/WAF, cron para multipart abandonado, validação Zod de todos os corpos, correção dos alertas de `pnpm audit`, CSP com nonce. O limite de tentativas de autenticação já existia na base (`lib/server/auth-limit.ts`).

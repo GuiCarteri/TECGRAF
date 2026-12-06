@@ -87,6 +87,8 @@ function Demo() {
           <g key={tr.name}>
             <path d={`M${52 + k * 148} 0v290`} stroke="#38515d" />
             <path
+              data-curve
+              pathLength={1}
               fill="none"
               stroke={tr.color}
               strokeWidth="2.3"
@@ -157,23 +159,73 @@ const chapters = [
     "Catálogo",
     "Encontre poços, ferramentas e curvas nos arquivos publicados.",
     "#catalog",
+    "catalog",
   ],
   [
     "Visualizador",
     "Compare as respostas das curvas na mesma profundidade.",
     "/viewer",
+    "viewer",
+  ],
+  [
+    "Árvore de poços",
+    "Veja a relação entre os poços de cimentação em uma árvore interativa.",
+    "/wells",
+    "tree",
   ],
   [
     "Meus rascunhos",
     "Guarde interpretações e retome a leitura pela versão salva.",
     "/account",
+    "drafts",
   ],
   [
     "Galeria da pasta local",
     "Explore arquivos no navegador, direto da sua pasta.",
     "/viewer",
+    "gallery",
   ],
 ] as const;
+/** Ilustrações animadas (CSS) dos cartões: decorativas, sem dados reais. */
+function Art({ kind }: { kind: (typeof chapters)[number][3] }) {
+  return (
+    <div className={"tile-art art-" + kind} aria-hidden="true">
+      {kind === "catalog" &&
+        [0, 1, 2, 3].map((i) => <i key={i} style={{ "--i": i } as React.CSSProperties} />)}
+      {kind === "viewer" && (
+        <svg viewBox="0 0 160 120" preserveAspectRatio="none">
+          {[18, 54, 90].map((x, i) => (
+            <path
+              key={x}
+              d={`M${x} 0 q ${14 + i * 4} 15 0 30 t 0 30 t 0 30 t 0 30 t 0 30`}
+              style={{ "--i": i } as React.CSSProperties}
+            />
+          ))}
+        </svg>
+      )}
+      {kind === "tree" && (
+        <svg viewBox="0 0 160 120">
+          <path d="M80 18v26M80 44H34v26M80 44h46v26M34 70v32M126 70v32" />
+          {[
+            [80, 18],
+            [34, 70],
+            [126, 70],
+            [34, 102],
+            [126, 102],
+          ].map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r="8" style={{ "--i": i } as React.CSSProperties} />
+          ))}
+        </svg>
+      )}
+      {kind === "drafts" &&
+        [0, 1, 2].map((i) => <i key={i} style={{ "--i": i } as React.CSSProperties} />)}
+      {kind === "gallery" &&
+        Array.from({ length: 8 }, (_, i) => (
+          <i key={i} style={{ "--i": i } as React.CSSProperties} />
+        ))}
+    </div>
+  );
+}
 export function Landing({
   files,
   ready,
@@ -182,20 +234,17 @@ export function Landing({
   ready: boolean;
 }) {
   const { translate: t, number } = useI18n();
-  const story = useRef<HTMLDivElement>(null),
+  const root = useRef<HTMLDivElement>(null),
     metrics = useRef<HTMLDivElement>(null);
   const [fraction, setFraction] = useState(0);
+  // Rolagem: inclina e aproxima o instrumento do herói (--hero: 0 → 1).
   useEffect(() => {
-    const node = story.current;
+    const node = root.current;
     if (!node) return;
     let frame = 0;
     const paint = () => {
       frame = 0;
-      const r = node.getBoundingClientRect();
-      node.style.setProperty(
-        "--descent",
-        String(bound(-r.top / Math.max(1, r.height - innerHeight), 0, 1)),
-      );
+      node.style.setProperty("--hero", String(bound(scrollY / (innerHeight * 0.8), 0, 1)));
     };
     const update = () => {
       if (!frame) frame = requestAnimationFrame(paint);
@@ -206,6 +255,24 @@ export function Landing({
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", update);
     };
+  }, []);
+  // Revelação suave dos blocos ao entrarem na tela.
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const items = node.querySelectorAll<HTMLElement>("[data-reveal]");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries)
+          if (e.isIntersecting) {
+            e.target.classList.add("is-in");
+            observer.unobserve(e.target);
+          }
+      },
+      { threshold: 0.15, rootMargin: "0px 0px -6% 0px" },
+    );
+    items.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
   }, []);
   useEffect(() => {
     if (!metrics.current || !ready) return;
@@ -230,35 +297,53 @@ export function Landing({
     };
   }, [ready]);
   return (
-    <div className="strata-landing">
+    <div className="strata-landing" ref={root}>
       <div className="strata-hero">
         <div className="hero-copy">
           <span>DLIS RP66 V1</span>
           <h1>{t("Por dentro do poço.")}</h1>
           <p>{t("Explore cada curva, da primeira amostra à interpretação.")}</p>
-          <a href="#catalog" className="button primary">
-            {t("Biblioteca pública")} ↘
-          </a>
+          <div className="hero-actions">
+            <a href="#catalog" className="button primary">
+              {t("Biblioteca pública")} ↘
+            </a>
+            <a href="/viewer" className="hero-link">
+              {t("Abrir visualizador")} ›
+            </a>
+          </div>
         </div>
-        <Demo />
+        <div className="hero-stage">
+          <i className="orb orb-a" aria-hidden="true" />
+          <i className="orb orb-b" aria-hidden="true" />
+          <div className="hero-device">
+            <Demo />
+          </div>
+        </div>
       </div>
-      <div className="well-story" ref={story}>
-        <div className="well-cut" aria-hidden="true">
-          <div className="well-shaft" />
-          <div className="well-probe" />
-        </div>
-        <div className="well-chapters">
-          {chapters.map(([name, desc, href]) => (
-            <section key={name}>
-              <h2>
-                <a href={href}>{t(name)} ↗</a>
-              </h2>
-              <p>{t(desc)}</p>
-            </section>
+      <section className="tiles" aria-labelledby="tiles-title">
+        <h2 id="tiles-title" data-reveal>
+          {t("Explore o STRATA.")}
+        </h2>
+        <div className="tile-grid">
+          {chapters.map(([name, desc, href, kind], i) => (
+            <a
+              key={name}
+              href={href}
+              className={"tile tile-" + kind}
+              data-reveal
+              style={{ "--d": i * 70 + "ms" } as React.CSSProperties}
+            >
+              <div className="tile-copy">
+                <h3>{t(name)}</h3>
+                <p>{t(desc)}</p>
+                <span className="tile-more">{t("Saiba mais")} ›</span>
+              </div>
+              <Art kind={kind} />
+            </a>
           ))}
         </div>
-      </div>
-      <div className="well-counts" ref={metrics}>
+      </section>
+      <div className="well-counts" ref={metrics} data-reveal>
         {catalogMetrics(files).map((n, i) => (
           <div key={i}>
             <b>{ready ? number(Math.round(n * fraction)) : "—"}</b>

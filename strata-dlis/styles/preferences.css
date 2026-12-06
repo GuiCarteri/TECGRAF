@@ -1,6 +1,6 @@
 :root {
   color-scheme: light dark;
-  --font-interface: Inter, system-ui, sans-serif;
+  --font-interface: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, system-ui, sans-serif;
   --background: light-dark(#f4f7f8, #101c26);
   --foreground: light-dark(#183648, #edf5f7);
   --card: light-dark(#fff, #182a38);
