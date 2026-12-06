@@ -1,6 +1,6 @@
 "use client";
 import { useI18n } from "@/lib/i18n/provider";
-import { useState, useEffect, useEffectEvent, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Upload,
   FileCheck2,
@@ -29,6 +29,7 @@ import {
   isDlisName,
   mayPublish,
 } from "@/lib/dlis/core.js";
+import { useHydrated } from "./use-hydrated";
 import { Thumbnail } from "./thumbnail";
 import { Pick } from "./controls";
 export function Publication({
@@ -38,6 +39,7 @@ export function Publication({
   initialUser: UserProfile;
   draftId?: string;
 }) {
+  const hydrated = useHydrated();
   const { translate, message, locale, number } = useI18n();
   const [file, setFile] = useState<File | null>(null),
     [meta, setMeta] = useState<InspectedDlis | null>(null),
@@ -68,7 +70,6 @@ export function Publication({
       depthLabel: "",
     });
   const parser = useRef<DlisClient | null>(null),
-    input = useRef<HTMLInputElement>(null),
     stop = useRef(false),
     staged = useRef<{
       id: string;
@@ -194,10 +195,6 @@ export function Publication({
     selectFiles(element.files);
     element.value = "";
   }
-  const resumeSelection = useEffectEvent(() => {
-    if (input.current?.files?.length) takeSelection(input.current);
-  });
-  useEffect(() => { resumeSelection(); }, []);
   function selectFiles(list: FileList | null) {
     if (!list?.length || busy) return;
     const [first, ...rest] = Array.from(list);
@@ -483,6 +480,8 @@ export function Publication({
             </a>
           </div>
         </div>
+      ) : stage === 1 && !hydrated ? (
+        <div className="notice" role="status">{translate("Carregando…")}</div>
       ) : stage === 1 ? (
         <label
           className="upload-zone"
@@ -499,7 +498,6 @@ export function Publication({
           </p>
           <input
             disabled={!!busy || queue.length > 0}
-            ref={input}
             type="file"
             accept=".dlis,.DLIS"
             multiple

@@ -16,7 +16,7 @@ export class DlisClient {
   private seq = 0;
   private stoppedReason = "";
   private ready: Promise<void>;
-  private readyResolve: () => void = () => {};
+  private readyReject!: (error: Error) => void;
   private timers = new Map<number, ReturnType<typeof setTimeout>>();
   private idle = new Map<number, number>();
   private pending = new Map<
@@ -25,32 +25,24 @@ export class DlisClient {
   >();
 
   constructor(onProgress?: (phase: string, percent?: number) => void) {
-    let readyReject: (error: Error) => void = () => {};
+    try {
+      this.worker = new DlisWorker();
+    } catch (cause) {
+      throw new Error(START_ERROR, { cause });
+    }
+    let readyResolve!: () => void;
     this.ready = new Promise<void>((resolve, reject) => {
-      this.readyResolve = resolve;
-      readyReject = reject;
+      readyResolve = resolve;
+      this.readyReject = reject;
     });
-    // Se o worker nunca avisar que iniciou, falha de forma visível (nunca fica esperando em silêncio).
-    const startTimer = setTimeout(() => {
-      this.stop(START_ERROR);
-      readyReject(new Error(START_ERROR));
-    }, START_TIMEOUT_MS);
+    const startTimer = setTimeout(() => this.stop(TIMEOUT_ERROR), START_TIMEOUT_MS);
     this.ready.then(
       () => clearTimeout(startTimer),
       () => clearTimeout(startTimer),
     );
-    this.ready.catch(() => {});
-    try {
-      this.worker = new DlisWorker();
-    } catch (error) {
-      console.error("[STRATA] falha ao criar o worker DLIS", error);
-      this.worker = { terminate() {}, postMessage() {} } as unknown as Worker;
-      this.stop(START_ERROR);
-      return;
-    }
     this.worker.onmessage = ({ data }) => {
       if (data.ready) {
-        this.readyResolve();
+        readyResolve();
         return;
       }
       if (data.progress) {
@@ -62,11 +54,13 @@ export class DlisClient {
       if (!request) return;
       clearTimeout(this.timers.get(data.id));
       this.timers.delete(data.id);
+      this.idle.delete(data.id);
       this.pending.delete(data.id);
       if (data.error) request.reject(new Error(data.error));
       else request.resolve(data.result);
     };
     this.worker.onerror = (event) => {
+      event.preventDefault();
       console.error("[STRATA] erro no worker DLIS", {
         message: event.message,
         filename: event.filename,
@@ -98,6 +92,7 @@ export class DlisClient {
   private stop(message: string) {
     if (this.stoppedReason) return;
     this.stoppedReason = message;
+    this.readyReject(new Error(message));
     this.worker.terminate();
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
@@ -132,11 +127,12 @@ export class DlisClient {
             this.worker.postMessage({ id, type, ...data });
           } catch (error) {
             clearTimeout(this.timers.get(id));
+            this.timers.delete(id);
+            this.idle.delete(id);
             this.pending.delete(id);
             reject(error);
           }
         }),
-      () => Promise.reject(new Error(this.stoppedReason || START_ERROR)),
     );
   }
 
