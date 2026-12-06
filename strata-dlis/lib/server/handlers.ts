@@ -168,6 +168,86 @@ export async function handle(request: Request, path: string[]) {
       }
       return json({ file: parseFile(f) });
     }
+    if (route === "tree" && request.method === "GET") {
+      // Árvore Coleção → Campo → Poço → Run → Arquivo → Frame, montada no servidor
+      // respeitando a mesma visibilidade da biblioteca. Nunca expõe object_key, e-mail ou owner_id.
+      let user: any = null;
+      try {
+        user = await currentUser();
+      } catch {
+        user = null;
+      }
+      const cols =
+        "id,well,field,company,collection,run,location,types,depth_label,status,visibility,original_name,created_at,published_at,owner_id,metadata";
+      const rows = (
+        !user
+          ? await query(
+              "SELECT " + cols + " FROM files WHERE status='validated' AND visibility='public' ORDER BY collection,field,well,run LIMIT 1000",
+            ).all()
+          : user.role === "admin"
+            ? await query(
+                "SELECT " + cols + " FROM files WHERE status!='draft' OR owner_id=? ORDER BY collection,field,well,run LIMIT 1000",
+                user.id,
+              ).all()
+            : await query(
+                "SELECT " + cols + " FROM files WHERE (status='validated' AND visibility='public') OR owner_id=? ORDER BY collection,field,well,run LIMIT 1000",
+                user.id,
+              ).all()
+      ).results as any[];
+      type N = { id: string; kind: string; label: string | null; children: N[]; [k: string]: any };
+      const root: N = { id: "root", kind: "root", label: null, children: [] };
+      const child = (parent: N, kind: string, label: string | null, extra: any = {}): N => {
+        const id = parent.id + "/" + kind + ":" + (label ?? "");
+        const found = parent.children.find((c) => c.id === id);
+        if (found) return found;
+        const n: N = { id, kind, label, children: [], ...extra };
+        parent.children.push(n);
+        return n;
+      };
+      for (const f of rows) {
+        const c = child(root, "collection", f.collection || null);
+        const fld = child(c, "field", f.field || null);
+        const w = child(fld, "well", f.well || null, { location: f.location });
+        const r = child(w, "run", f.run || null);
+        let types: string[] = [];
+        try {
+          types = JSON.parse(f.types || "[]");
+        } catch {
+          types = [];
+        }
+        const file: N = {
+          id: "file:" + f.id,
+          kind: "file",
+          label: f.original_name,
+          fileId: f.id,
+          status: f.status,
+          mine: !!user && f.owner_id === user.id,
+          types,
+          depth: f.depth_label || null,
+          date: f.published_at || f.created_at,
+          children: [],
+        };
+        try {
+          const m = f.metadata ? JSON.parse(f.metadata) : null;
+          for (const lf of m?.logicalFiles || [])
+            for (const fr of lf.frames || []) {
+              const chs = (fr.channels || []) as any[];
+              file.children.push({
+                id: file.id + "/frame:" + lf.index + ":" + fr.key,
+                kind: "frame",
+                label: String(fr.name || fr.key || "").slice(0, 80),
+                channelCount: chs.length,
+                kinds: [...new Set(chs.map((c) => c.kind).filter((k) => k && k !== "OTHER"))],
+                children: [],
+              });
+            }
+        } catch {
+          /* metadados ilegíveis: arquivo sem frames */
+        }
+        r.children.push(file);
+      }
+      return json({ tree: root.children, truncated: rows.length >= 1000 });
+    }
     if (route === "uploads" && request.method === "POST" && !id) {
       const user = await requireUser(["publisher", "admin"]),
         b = await body(request);

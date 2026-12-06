@@ -467,6 +467,14 @@ try {
       ).status,
       415,
     );
+    // árvore: respeita visibilidade e não vaza chaves internas
+    const seen = async (actor) =>
+      JSON.stringify((await call("tree", "GET", undefined, actor)).data);
+    assert.ok((await seen("reader")).includes("file:" + id));
+    assert.ok((await seen("admin")).includes("file:" + id));
+    assert.ok(!(await seen("other")).includes("file:" + id));
+    assert.ok(!(await seen("anonymous")).includes("file:" + id));
+    assert.doesNotMatch(await seen("reader"), /object_key|owner_id|"dlis\//);
     // último administrador não pode ser rebaixado por outro admin inexistente
     assert.equal(
       (

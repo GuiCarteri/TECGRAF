@@ -30,3 +30,18 @@ Para execução integral interna, adaptar banco/identidade/armazenamento em `lib
 Nenhum servidor MCP foi implementado. Futuras funções `catalog.list/describe` e `analysis.list/describe` devem consultar resultados já processados com identidade do usuário, escopo de empresa/projeto, limites e auditoria. Modelo não ganha privilégios de administrador, shell/SQL livre ou acesso automático ao acervo.
 
 DLIS, tokens e resultados confidenciais não saem do ambiente por padrão. Claude externo exigiria decisão institucional explícita sobre dados/contrato/retenção e exportação por tarefa. Modelo local pode usar os mesmos contratos autorizados com egresso bloqueado. Não se exige contratação/chave de IA para esta entrega.
+
+## Reforço de segurança (dez/2026)
+| Controle | Onde |
+|---|---|
+| Cabeçalhos: `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP; em produção também HSTS e CSP | `next.config.ts` |
+| CSP mantém `'unsafe-inline'` em scripts por exigência da hidratação RSC/Vinext; migrar para nonce é pendência | `next.config.ts` |
+| Origem: lista `ALLOWED_ORIGINS`, `Origin: null` recusado, `Content-Type: application/json` obrigatório (415) | `lib/server/auth.ts`, `handlers.ts` |
+| Limite de tentativas (login, cadastro, reenvio, recuperação, verificação; envios) com `Retry-After` | `lib/server/security.ts`, tabela `rate_limits` |
+| Trilha de auditoria (papéis, revisão de arquivos, exclusão de rascunho) | tabela `audit_log` |
+| Último administrador não pode ser rebaixado | `handlers.ts` |
+| No máximo 3 envios simultâneos por usuário; metadados limitados | `handlers.ts` |
+| Corpo lido com limite real de bytes; `requestId` nos erros | `handlers.ts` |
+| Rascunhos: só o dono vê/edita/exclui; administrador não aprova rascunho | `handlers.ts` |
+
+Não feito: Turnstile/WAF, cron para abortar multipart abandonado, validação Zod completa dos corpos, correção dos alertas de `pnpm audit` e dos erros de lint pré-existentes.

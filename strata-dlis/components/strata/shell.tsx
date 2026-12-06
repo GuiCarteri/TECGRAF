@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   ArrowUpRight,
   Menu,
+  FolderTree,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { LanguageSelector } from "./language-selector";
@@ -46,6 +47,10 @@ export function Shell({
           <a className={active === "library" ? "active" : ""} href="/">
             <LibraryBig size={17} />
             {translate("Biblioteca")}
+          </a>
+          <a className={active === "tree" ? "active" : ""} href="/tree">
+            <FolderTree size={17} />
+            {translate("Árvore")}
           </a>
           <a className={active === "viewer" ? "active" : ""} href="/viewer">
             <ScanLine size={17} />

@@ -1,4 +1,5 @@
 "use client";
+import { Hero } from "./hero";
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
 import {
@@ -64,13 +65,14 @@ export function Library() {
   };
   return (
     <div className="library-page">
+      <Hero />
       <div className="page-heading">
         <div>
           <div className="eyebrow">{translate("EXPLORAR DADOS")}</div>
-          <h1>
+          <h2 className="section-title">
             {translate("Biblioteca pública")}
             <span className="title-period">.</span>
-          </h1>
+          </h2>
           <p>
             {translate(
               "Perfis de poços, organizados por fonte. Dados reais, do arquivo à análise.",

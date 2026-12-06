@@ -39,6 +39,7 @@ O ID D1 zerado em `wrangler.json` serve apenas como placeholder local. `pnpm dep
 | --- | --- |
 | `SUPABASE_URL` | URL HTTPS do projeto próprio, sem `/auth/v1` no final. |
 | `SUPABASE_ANON_KEY` | Chave pública do projeto, enviada no header `apikey`. O nome da variável é histórico. Não use `service_role` ou chave secreta; homologue o tipo de chave com seu Supabase. |
+| `ALLOWED_ORIGINS` | Opcional. Origens extras confiáveis (separadas por vírgula), p.ex. a URL pública da porta no Codespaces. |
 | `ADMIN_USER_IDS` | Lista opcional de UUIDs Supabase confirmados, separados por vírgulas, para inicializar novos administradores. Nunca e-mails. |
 
 Mesmo a chave pública deve ser configurada no ambiente, não embutida no repositório. Credenciais administrativas Cloudflare/Supabase, tokens de CI e evidências de titularidade não pertencem ao código.
@@ -165,3 +166,6 @@ A configuração segue as versões fixadas no lockfile. Exemplos upstream mais r
 ## Licenças
 
 Avisos de terceiros foram mantidos em `lib/vendor/dlis-parser/` e `vendor/`. Um aviso do plugin de infraestrutura anteriormente incluído foi preservado como registro legal, embora seu código não seja mais utilizado. Não foram criados créditos de autoria humana.
+
+## Novidades de dez/2026
+Leitor DLIS sem falhas silenciosas, rascunhos de publicação, [árvore de poços](docs/ARVORE.md), novo visual e reforço de segurança. Veja [DIAGNOSTICO_UPLOAD.md](docs/DIAGNOSTICO_UPLOAD.md) e [SEGURANCA.md](docs/SEGURANCA.md). Para promover uma conta a publicador/administrador: `node scripts/promote-admin.mjs <uuid> admin`.

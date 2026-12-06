@@ -30,6 +30,7 @@ import {
   numericRange,
 } from "@/lib/dlis/core.js";
 import { Pick } from "./controls";
+import { TreeView } from "./tree";
 export function Publication({ draft: draftId }: { draft?: string }) {
   const { translate, message, locale } = useI18n();
   const [user, setUser] = useState<any>(null),
@@ -508,7 +509,11 @@ export function Publication({ draft: draftId }: { draft?: string }) {
             <a className="button" href="/account">
               {translate("Acompanhar na minha conta")}
             </a>
+            <a className="button" href={"/tree?focus=" + result.id}>
+              {translate("Ver na árvore")}
+            </a>
           </div>
+          <TreeView focus={result.id} compact />
         </div>
       ) : stage === 1 ? (
         <label
