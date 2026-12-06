@@ -8,7 +8,7 @@ Biblioteca pública e análise de arquivos DLIS RP66 V1, com autenticação por 
 
 - React 19 + TypeScript. As rotas `app/` usam a API do App Router, executada por **Vinext sobre Vite**. Não execute `next build` neste projeto.
 - Cloudflare Workers executa páginas e API. **D1 (`DB`)** mantém usuários, permissões, metadados, análises, pontos, histórico e registros de exportação. **R2 (`BUCKET`)** armazena arquivos publicados.
-- Supabase Auth gerencia senhas, confirmação, recuperação e sessões. Não é necessário migrar os dados da aplicação para um banco Supabase.
+- No build de produção, Supabase Auth gerencia senhas, confirmação, recuperação e sessões. Não é necessário migrar os dados da aplicação para um banco Supabase.
 - Arquivos locais são processados no navegador por Web Worker. O parser foi corrigido contra RP66 V1 e comparado com dlisio. Exportações de pontos e paleta foram preservadas; classificações continuam provisórias.
 - Nenhum login por headers, identidade simulada ou infraestrutura de editor é utilizado pela aplicação. O ambiente de testes tem fixtures isoladas, que nunca entram no build de produção.
 
@@ -16,22 +16,33 @@ O processamento do arquivo é client-side; biblioteca, autenticação, publicaç
 
 ## Instalação local
 
-Requisitos: Node.js **22.18 ou superior** (validado com 24.22.1), pnpm **11.25.0** e Python 3 para os testes SQLite/migração. Não há requisito de conta em ferramenta de geração de código.
+Com Node.js 22.18 ou superior e npm, execute `npm run dev` na raiz do repositório ou em `strata-dlis/`. A primeira execução instala as dependências com pnpm 11.25.0 pelo npm e aplica as migrações no D1 local. O catálogo abre em **http://localhost:5173**. Python é opcional para rodar o site e necessário para os testes de banco e de ciência.
 
-```bash
-corepack enable
-corepack prepare pnpm@11.25.0 --activate
-pnpm install --frozen-lockfile
-cp .env.example .dev.vars
-pnpm db:migrate:local
-pnpm dev
-```
+Em outro terminal, `npm run seed` importa os DLIS de `samples/` na raiz ou em `strata-dlis/`. Se essas pastas estiverem vazias ou ausentes, o comando cria os DLIS fictícios Aurora e Boreal em **Exemplos sintéticos**. O comando atua no banco e no bucket locais. Use `npm run doctor` antes de iniciar para verificar o ambiente. As mensagens explicam em português como corrigir porta ocupada ou configuração incompleta.
 
-Abra o endereço local exibido pelo Vite, normalmente `http://127.0.0.1:5173`. No Windows sem `cp`, copie o arquivo pelo VS Code/Explorador. `.dev.vars` e o estado local `.wrangler/` são ignorados pelo Git.
+O arquivo `.env.example` contém os padrões do modo de desenvolvimento. O início manual cria `.dev.vars` apenas se o arquivo ainda não existir. O Git ignora as variáveis locais e o estado `.wrangler/`. Com ambas as variáveis Supabase vazias, o Vite habilita contas locais com senha Argon2id e confirmação por código de uso único. No cadastro e em “Esqueci minha senha”, consulte o código em outro terminal com `npm run local -- mail seu@email.test`. O código vale dez minutos. Após confirmar e abrir **Minha conta**, `npm run local -- role seu@email.test publisher` habilita o envio. Use `admin` no lugar de `publisher` para testar a revisão no seu banco local.
 
-Preencha `.dev.vars` com o seu projeto Supabase antes de testar contas. Sem configuração, a biblioteca pública e o guia continuam acessíveis quando o D1 está inicializado; login informa a configuração ausente e as rotas privadas permanecem bloqueadas. **Não existe conta padrão ou login de demonstração.**
+Quando as duas variáveis apontam para um projeto Supabase, o servidor usa esse provedor. Uma configuração parcial desabilita as contas. O build de produção requer a configuração do Supabase para autenticar usuários. O catálogo continua disponível para visitantes.
+
+Em **Publicar DLIS**, selecione um ou mais arquivos. Cada arquivo tem leitura, confirmação e autorização próprias. A conta exibe o envio assim que o servidor confirma o hash. A biblioteca inclui arquivos públicos aprovados e atualiza ao voltar à aba e a cada 30 segundos enquanto visível. A aprovação em outra aba do mesmo navegador dispara uma atualização imediata entre abas que compartilham o canal. **Filtros técnicos** busca por poço, campo, curva, ferramenta e sobreposição de profundidades em metros.
+
+A migração indexa os metadados disponíveis das publicações anteriores. Para recuperar uma miniatura, data, ferramenta ou intervalo ausente, abra **Administração → Revisar → Reindexar DLIS**. O Worker lê o objeto existente e a API confere seu hash antes de gravar o índice. A revisão e a visibilidade escolhidas continuam a valer.
 
 O ID D1 zerado em `wrangler.json` serve apenas como placeholder local. `pnpm deploy` recusa esse ID. O Vite/Miniflare pode buscar informações auxiliares da Cloudflare; em um ambiente local sem essa conectividade, use `CLOUDFLARE_CF_FETCH_ENABLED=false`. Isso não substitui o provedor de autenticação nem altera permissões.
+
+## Codespaces: início manual
+
+Abrir o Codespace **não executa o site**. A configuração desativa restauração de terminais, tarefas automáticas e reabertura de portas antigas. Apenas a porta 5173 está configurada para encaminhamento; nenhum navegador é aberto automaticamente. A instalação de dependências em `postCreateCommand` não inicia o servidor.
+
+Depois de atualizar o código, aplique a configuração do container com **Codespaces: Rebuild Container** uma vez. Isso encerra os processos antigos. Alterar o repositório não encerra um servidor que já esteja rodando; enquanto não reconstruir, pare o terminal antigo com `Ctrl+C`.
+
+Para iniciar, execute `npm run dev` na raiz. Encerre com `Ctrl+C`. Esse comando prepara apenas o D1 local e inicia o Vite na porta 5173; se ela estiver ocupada, retorna erro em vez de abrir 5174, 5175 etc. Mantenha a porta privada na aba **Ports**. No ambiente Codespaces, o endereço HTTPS do próprio Codespace é autorizado e usado pelo WebSocket.
+
+O container já instala pnpm; não é necessário executar `corepack enable` nele (isso pode causar EACCES). O comando `npm run dev` obtém a versão fixada do pnpm também fora do container.
+
+Idioma muda imediatamente quando o JavaScript está disponível. **Aplicar** não recarrega a página nesse caso, preservando arquivo local e formulários. Sem JavaScript, **Aplicar** usa o formulário nativo e recarrega o idioma no servidor. O login também aceita envio nativo; senhas de contas existentes são validadas pelo provedor ativo, e a exigência de oito caracteres permanece para cadastro e nova senha.
+
+Se aparecer **Autenticação indisponível**, preencha `SUPABASE_URL` e `SUPABASE_ANON_KEY` no `.dev.vars` do seu Codespace e reinicie `pnpm dev`. Não copie `.env.example` por cima de credenciais existentes e não envie chaves pelo chat.
 
 ## Variáveis do servidor
 
@@ -39,7 +50,6 @@ O ID D1 zerado em `wrangler.json` serve apenas como placeholder local. `pnpm dep
 | --- | --- |
 | `SUPABASE_URL` | URL HTTPS do projeto próprio, sem `/auth/v1` no final. |
 | `SUPABASE_ANON_KEY` | Chave pública do projeto, enviada no header `apikey`. O nome da variável é histórico. Não use `service_role` ou chave secreta; homologue o tipo de chave com seu Supabase. |
-| `ALLOWED_ORIGINS` | Opcional. Origens extras confiáveis (separadas por vírgula), p.ex. a URL pública da porta no Codespaces. |
 | `ADMIN_USER_IDS` | Lista opcional de UUIDs Supabase confirmados, separados por vírgulas, para inicializar novos administradores. Nunca e-mails. |
 
 Mesmo a chave pública deve ser configurada no ambiente, não embutida no repositório. Credenciais administrativas Cloudflare/Supabase, tokens de CI e evidências de titularidade não pertencem ao código.
@@ -63,6 +73,18 @@ Papéis D1: `user`, `publisher` e `admin`. Usuários visualizam arquivos autoriz
 Para inicializar o primeiro administrador, obtenha seu UUID confirmado em Supabase e configure `ADMIN_USER_IDS` **antes do primeiro login dessa identidade no STRATA**. O bootstrap só se aplica à criação da linha; não promove contas existentes a cada login e não restaura papéis revogados. Se a conta já existe, um operador autorizado pode atualizar explicitamente a linha `users` em D1, identificada por `supabase:<UUID>`. Remova a lista de bootstrap após a inicialização. Nunca promova automaticamente o primeiro visitante.
 
 Identidades antigas não são associadas por e-mail. Veja [docs/MIGRACAO_IDENTIDADES.md](docs/MIGRACAO_IDENTIDADES.md).
+
+## Apagar publicações
+
+Em **Minha conta → Publicações**, o autor pode apagar sua publicação. Administradores também podem apagar pela lista de arquivos da administração. A confirmação informa que a exclusão é permanente: os bytes são removidos do R2 e a publicação do catálogo. Análises, pontos, relatórios e registros de exportação permanecem; links do histórico são desvinculados.
+
+Uma exclusão interrompida fica como **Exclusão pendente**, bloqueada para download e aprovação. Clique novamente em **Apagar publicação** para concluir. A aplicação não pode revogar cópias já baixadas. Não é necessário alterar o esquema do banco.
+
+Validação desta etapa: [docs/CODE_VALIDATION.md](docs/CODE_VALIDATION.md).
+
+## Modelo de dados
+
+A Etapa 2 adiciona poços e vínculos explícitos com arquivos, uma projeção tipada de curvas e relatórios privados com cópia da interpretação de origem. Análises e metadados existentes continuam sendo as fontes oficiais. As novas APIs e a migração `0001_data_model.sql` estão descritas em [docs/DATA_MODEL.md](docs/DATA_MODEL.md). A integração dessas informações às telas será realizada nas etapas seguintes.
 
 ## Banco e armazenamento
 
@@ -120,7 +142,7 @@ pnpm test:integration
 node tests/ssr.mjs
 ```
 
-`tests/integration.mjs` executa o Worker compilado com D1/R2 isolados e um provedor simulado apenas no processo de teste. Não substitui a homologação com Supabase e e-mail reais. O teste de integridade cobre exportador e avisos legais inalterados. O parser modificado é verificado por fixtures codificadas e comparação numérica independente.
+`tests/integration.mjs` executa o Worker compilado com D1/R2 isolados e um provedor simulado apenas no processo de teste. Não substitui a homologação com Supabase e e-mail reais. O teste de integridade confere as assinaturas revisadas do exportador e dos avisos de terceiros. O parser modificado é verificado por fixtures codificadas e comparação numérica independente.
 
 Testes de navegador (cada comando inicia/encerra seu servidor isolado):
 
@@ -152,7 +174,7 @@ Inspecione/fixe pontos; VDL exibe a waveform original. Matrizes usam índice de 
 
 Histórico/sincronização de arquivos locais começa desligado. Ativá-lo transmite metadados à API; **Salvar análise** transmite os pontos. **Publicar** é upload separado com autorização/revisão. Abrir localmente não publica os bytes. Cancelar/fechar encerra o Worker; pontos não salvos exigem confirmação de descarte.
 
-Consulte [validação](docs/VALIDACAO.md), [segurança](docs/SEGURANCA.md) e [antes/depois](docs/COMPARACAO_VISUAL.md). O lint permanece com falhas; suas regras não foram desligadas.
+Consulte [validação](docs/VALIDACAO.md), [segurança](docs/SEGURANCA.md) e [antes/depois](docs/COMPARACAO_VISUAL.md). A [auditoria mais recente](docs/AUDITORIA_FASE_1.md) registra o lint, as dependências e as regressões desta branch.
 
 ## Fontes oficiais consultadas
 
@@ -166,6 +188,3 @@ A configuração segue as versões fixadas no lockfile. Exemplos upstream mais r
 ## Licenças
 
 Avisos de terceiros foram mantidos em `lib/vendor/dlis-parser/` e `vendor/`. Um aviso do plugin de infraestrutura anteriormente incluído foi preservado como registro legal, embora seu código não seja mais utilizado. Não foram criados créditos de autoria humana.
-
-## Novidades de dez/2026
-Leitor DLIS sem falhas silenciosas, rascunhos de publicação, [árvore de poços](docs/ARVORE.md), novo visual e reforço de segurança. Veja [DIAGNOSTICO_UPLOAD.md](docs/DIAGNOSTICO_UPLOAD.md) e [SEGURANCA.md](docs/SEGURANCA.md). Para promover uma conta a publicador/administrador: `node scripts/promote-admin.mjs <uuid> admin`.

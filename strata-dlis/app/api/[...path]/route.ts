@@ -6,10 +6,4 @@ async function handler(
 ) {
   return handle(request, (await context.params).path);
 }
-export {
-  handler as GET,
-  handler as POST,
-  handler as PUT,
-  handler as PATCH,
-  handler as DELETE,
-};
+export { handler as GET, handler as POST, handler as PUT, handler as DELETE };

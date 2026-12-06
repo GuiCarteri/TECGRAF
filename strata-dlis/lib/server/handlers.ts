@@ -1,75 +1,140 @@
+import { drafts } from "./drafts";
+import type { PublicationFile, UserProfile } from "../api-types";
+import { z } from "zod";
+import { readWellAssessment } from "../model/well-assessment";
+import { modelHandler } from "./model-handlers";
 import { validateRegions } from "../dlis/regions";
 import { hasRefresh } from "./provider";
+import { publicCatalog } from "./public-catalog";
 import { authHandler } from "./auth-handlers";
 import { query, bucket, database } from "./db";
 import { HttpError, currentUser, requireUser, sameOrigin } from "./auth";
-import { audit, rateLimit } from "./security";
-import { mayRead, companyMatches, validateHeader } from "../dlis/core.js";
+import {
+  mayRead,
+  companyMatches,
+  validateHeader,
+  catalogTypes,
+  catalogDepthLabel,
+} from "../dlis/core.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 const now = () => new Date().toISOString(),
   uuid = () => crypto.randomUUID();
-const str = (x: any, max = 400) =>
+const str = (x: unknown, max = 400) =>
   typeof x === "string" ? x.trim().slice(0, max) : "";
-const hashOk = (h: any) => typeof h === "string" && /^[a-f0-9]{64}$/.test(h);
-const json = (data: any, status = 200) =>
+const hashOk = (h: unknown) =>
+  typeof h === "string" && /^[a-f0-9]{64}$/.test(h);
+const json = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
     headers: {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
-      ...(status === 429 ? { "Retry-After": "60" } : {}),
     },
   });
-const parseFile = (f: any) => ({
+type FileJsonColumns = { types: string; metadata?: string };
+type StoredFile = FileJsonColumns & {
+  status: string;
+  object_key: string;
+  original_name: string;
+  owner_id: string;
+  visibility: string;
+};
+type StoredUpload = {
+  cancelled: number;
+  object_key: string;
+  upload_id: string;
+  size: number;
+  hash: string;
+  name: string;
+};
+
+// A publicação aceita metadados de versões anteriores e preserva os campos técnicos da fonte.
+const uploadMetadata = z.looseObject({
+  version: z.literal("V1.00"),
+  hash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  warnings: z.array(z.string()).optional(),
+  thumbnail: z
+    .object({
+      frame: z.string().max(512),
+      lf: z.number().int().nonnegative(),
+      channel: z.string().max(255),
+      unit: z.string().max(255),
+      points: z.array(z.tuple([z.number(), z.number()]).nullable()).max(132),
+    })
+    .nullish(),
+  validation: z
+    .array(
+      z.looseObject({
+        lf: z.number().int().nonnegative(),
+        frame: z.string(),
+        ok: z.boolean(),
+        samples: z.number().int().nonnegative().optional(),
+        depthRangeMeters: z
+          .tuple([z.number(), z.number()])
+          .refine(([lo, hi]) => lo <= hi)
+          .nullish(),
+      }),
+    )
+    .optional(),
+  logicalFiles: z.array(
+    z.looseObject({
+      origin: z.looseObject({ company: z.string().nullish() }).nullish(),
+      frames: z.array(
+        z.looseObject({
+          channels: z.array(z.looseObject({ kind: z.string().optional() })),
+        }),
+      ),
+    }),
+  ),
+});
+
+const parseFile = <T extends FileJsonColumns>(f: T) => ({
   ...f,
   types: JSON.parse(f.types || "[]"),
   metadata: f.metadata ? JSON.parse(f.metadata) : undefined,
 });
+export async function listAdminFiles() {
+  type Row = Omit<PublicationFile, "types" | "metadata"> & FileJsonColumns;
+  const { results } = await query("SELECT * FROM files ORDER BY created_at DESC LIMIT 500").all<Row>();
+  return results.map(parseFile);
+}
+export async function listAdminUsers() {
+  return (await query("SELECT * FROM users ORDER BY created_at DESC LIMIT 500").all<UserProfile>()).results;
+}
 async function body(req: Request, limit = 5_000_000) {
-  if (!(req.headers.get("content-type") || "").includes("application/json"))
-    throw new HttpError("Formato de conteúdo não suportado.", 415);
-  if (Number(req.headers.get("content-length") || 0) > limit)
-    throw new HttpError("Conteúdo excede o limite permitido.", 413);
-  const raw = await req.arrayBuffer();
-  if (raw.byteLength > limit)
+  const text = await req.text();
+  if (text.length > limit)
     throw new HttpError("Conteúdo excede o limite permitido.", 413);
   try {
-    return JSON.parse(new TextDecoder().decode(raw));
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error("Invalid body");
+    return parsed;
   } catch {
     throw new HttpError("Dados inválidos.");
   }
 }
-async function fileById(id: string, user: any) {
-  const f = await query("SELECT * FROM files WHERE id=?", id).first<any>();
-  if (!f || !mayRead(f, user))
+async function fileById(id: string, user: UserProfile) {
+  const f = await query(
+    "SELECT * FROM files WHERE id=?",
+    id,
+  ).first<StoredFile>();
+  if (!f || f.status === "deleting" || !mayRead(f, user))
     throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
   return f;
 }
-const DRAFT_FIELDS = ["well", "field", "company", "collection", "run"];
-function reviewStatus(m: any, company: string) {
-  const origins = (m.logicalFiles || [])
-    .map((lf: any) => lf.origin?.company)
-    .filter(Boolean);
-  const match =
-    origins.length > 0 &&
-    origins.every((c: string) => companyMatches(c, company));
-  return match && !m.warnings?.length ? "pending" : "review";
-}
-async function draftOf(id: string, userId: string) {
-  const f = await query(
-    "SELECT * FROM files WHERE id=? AND owner_id=? AND status='draft'",
-    id,
-    userId,
-  ).first<any>();
-  if (!f) throw new HttpError("Rascunho não encontrado.", 404);
-  return f;
-}
 export async function handle(request: Request, path: string[]) {
-  const requestId = crypto.randomUUID().slice(0, 8);
   try {
     if (request.method !== "GET") sameOrigin(request);
     const [route, id, action] = path,
       url = new URL(request.url);
     if (route === "auth") return authHandler(request, id);
+    if (route === "drafts" || route === "shared-drafts") return json(await drafts(request,path,body));
+    const model = await modelHandler(request, path);
+    if (model !== undefined) return json(model);
     if (route === "me" && request.method === "GET") {
       const user = await currentUser();
       if (!user && (await hasRefresh()))
@@ -77,76 +142,7 @@ export async function handle(request: Request, path: string[]) {
       return json({ user });
     }
     if (route === "files" && request.method === "GET" && !id) {
-      const r = await query(
-        "SELECT id,well,field,company,collection,run,location,types,depth_label,size,publisher,published_at,status,original_name FROM files WHERE status='validated' AND visibility='public' ORDER BY collection,published_at DESC",
-      ).all();
-      return json({ files: r.results.map(parseFile) });
-    }
-    if (route === "files" && id && !action && request.method === "PATCH") {
-      const user = await requireUser(["publisher", "admin"]);
-      await draftOf(id, user.id);
-      const b = await body(request);
-      const sets: string[] = [],
-        vals: any[] = [];
-      for (const k of DRAFT_FIELDS)
-        if (b[k] !== undefined) {
-          sets.push(k + "=?");
-          vals.push(str(b[k]));
-        }
-      if (b.location !== undefined) {
-        sets.push("location=?");
-        vals.push(
-          ["onshore", "offshore"].includes(b.location) ? b.location : "unknown",
-        );
-      }
-      if (b.visibility !== undefined) {
-        sets.push("visibility=?");
-        vals.push(
-          ["private", "unlisted"].includes(b.visibility)
-            ? b.visibility
-            : "public",
-        );
-      }
-      if (sets.length)
-        await query(
-          "UPDATE files SET " + sets.join(",") + " WHERE id=?",
-          ...vals,
-          id,
-        ).run();
-      return json({ ok: true });
-    }
-    if (route === "files" && id && !action && request.method === "DELETE") {
-      const user = await requireUser(["publisher", "admin"]);
-      const f = await draftOf(id, user.id);
-      await bucket().delete(f.object_key);
-      await query(
-        "DELETE FROM files WHERE id=? AND owner_id=? AND status='draft'",
-        id,
-        user.id,
-      ).run();
-      await audit(user.id, "draft.delete", id, { name: f.original_name }, requestId);
-      return json({ ok: true });
-    }
-    if (route === "files" && id && action === "submit" && request.method === "POST") {
-      const user = await requireUser(["publisher", "admin"]);
-      const f = await draftOf(id, user.id);
-      const b = await body(request);
-      if (!b.authorized || !b.confirmed)
-        throw new HttpError("Confirme os metadados, a empresa e a autorização.");
-      const company = str(b.company) || f.company || "";
-      const collection = str(b.collection) || f.collection || "";
-      if (!company || !collection)
-        throw new HttpError("Informe a empresa e a coleção para enviar.");
-      const status = reviewStatus(JSON.parse(f.metadata || "{}"), company);
-      await query(
-        "UPDATE files SET status=?,company=?,collection=?,authorization=1 WHERE id=? AND owner_id=? AND status='draft'",
-        status,
-        company,
-        collection,
-        id,
-        user.id,
-      ).run();
-      return json({ id, status });
+      return json(await publicCatalog(url.searchParams));
     }
     if (route === "files" && id && request.method === "GET") {
       const user = await requireUser();
@@ -168,85 +164,54 @@ export async function handle(request: Request, path: string[]) {
       }
       return json({ file: parseFile(f) });
     }
-    if (route === "tree" && request.method === "GET") {
-      // Árvore Coleção → Campo → Poço → Run → Arquivo → Frame, montada no servidor
-      // respeitando a mesma visibilidade da biblioteca. Nunca expõe object_key, e-mail ou owner_id.
-      let user: any = null;
-      try {
-        user = await currentUser();
-      } catch {
-        user = null;
-      }
-      const cols =
-        "id,well,field,company,collection,run,location,types,depth_label,status,visibility,original_name,created_at,published_at,owner_id,metadata";
-      const rows = (
-        !user
-          ? await query(
-              "SELECT " + cols + " FROM files WHERE status='validated' AND visibility='public' ORDER BY collection,field,well,run LIMIT 1000",
-            ).all()
-          : user.role === "admin"
-            ? await query(
-                "SELECT " + cols + " FROM files WHERE status!='draft' OR owner_id=? ORDER BY collection,field,well,run LIMIT 1000",
-                user.id,
-              ).all()
-            : await query(
-                "SELECT " + cols + " FROM files WHERE (status='validated' AND visibility='public') OR owner_id=? ORDER BY collection,field,well,run LIMIT 1000",
-                user.id,
-              ).all()
-      ).results as any[];
-      type N = { id: string; kind: string; label: string | null; children: N[]; [k: string]: any };
-      const root: N = { id: "root", kind: "root", label: null, children: [] };
-      const child = (parent: N, kind: string, label: string | null, extra: any = {}): N => {
-        const id = parent.id + "/" + kind + ":" + (label ?? "");
-        const found = parent.children.find((c) => c.id === id);
-        if (found) return found;
-        const n: N = { id, kind, label, children: [], ...extra };
-        parent.children.push(n);
-        return n;
-      };
-      for (const f of rows) {
-        const c = child(root, "collection", f.collection || null);
-        const fld = child(c, "field", f.field || null);
-        const w = child(fld, "well", f.well || null, { location: f.location });
-        const r = child(w, "run", f.run || null);
-        let types: string[] = [];
-        try {
-          types = JSON.parse(f.types || "[]");
-        } catch {
-          types = [];
-        }
-        const file: N = {
-          id: "file:" + f.id,
-          kind: "file",
-          label: f.original_name,
-          fileId: f.id,
-          status: f.status,
-          mine: !!user && f.owner_id === user.id,
-          types,
-          depth: f.depth_label || null,
-          date: f.published_at || f.created_at,
-          children: [],
-        };
-        try {
-          const m = f.metadata ? JSON.parse(f.metadata) : null;
-          for (const lf of m?.logicalFiles || [])
-            for (const fr of lf.frames || []) {
-              const chs = (fr.channels || []) as any[];
-              file.children.push({
-                id: file.id + "/frame:" + lf.index + ":" + fr.key,
-                kind: "frame",
-                label: String(fr.name || fr.key || "").slice(0, 80),
-                channelCount: chs.length,
-                kinds: [...new Set(chs.map((c) => c.kind).filter((k) => k && k !== "OTHER"))],
-                children: [],
-              });
-            }
-        } catch {
-          /* metadados ilegíveis: arquivo sem frames */
-        }
-        r.children.push(file);
-      }
-      return json({ tree: root.children, truncated: rows.length >= 1000 });
+    if (
+      route === "files" &&
+      id &&
+      action === "reindex" &&
+      request.method === "POST"
+    ) {
+      await requireUser(["admin"]);
+      const { metadata } = await body(request);
+      const parsed = uploadMetadata.safeParse(metadata);
+      if (
+        !parsed.success ||
+        !parsed.data.hash ||
+        !parsed.data.validation?.some((v) => v.ok)
+      )
+        throw new HttpError("Metadados de reindexação inválidos.");
+      const m = parsed.data;
+      const saved = await query(
+        "UPDATE files SET metadata=?,types=?,depth_label=? WHERE id=? AND hash=? AND status!='deleting'",
+        JSON.stringify(m),
+        JSON.stringify(catalogTypes(m.logicalFiles)),
+        catalogDepthLabel(m.validation),
+        id,
+        m.hash,
+      ).run();
+      if (!saved.meta.changes)
+        throw new HttpError(
+          "Arquivo não encontrado ou SHA-256 divergente.",
+          409,
+        );
+      return json({ ok: true });
+    }
+    if (route === "files" && id && !action && request.method === "DELETE") {
+      const user = await requireUser();
+      const file = await query("SELECT * FROM files WHERE id=?", id).first<{
+        owner_id: string;
+        object_key: string;
+      }>();
+      if (!file || (file.owner_id !== user.id && user.role !== "admin"))
+        throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
+      // D1 and R2 cannot share a transaction. Hide first and retain the key
+      // until removal succeeds, so a failed request can safely be retried.
+      await query("UPDATE files SET status='deleting' WHERE id=?", id).run();
+      await bucket().delete(file.object_key);
+      await database().batch([
+        query("UPDATE history SET file_id=NULL WHERE file_id=?", id),
+        query("DELETE FROM files WHERE id=?", id),
+      ]);
+      return json({ ok: true });
     }
     if (route === "uploads" && request.method === "POST" && !id) {
       const user = await requireUser(["publisher", "admin"]),
@@ -259,16 +224,6 @@ export async function handle(request: Request, path: string[]) {
         b.size > 512 * 1024 * 1024
       )
         throw new HttpError("Envie um DLIS de até 512 MB.");
-      await rateLimit("upload:" + user.id, 30, 3600);
-      const open = await query(
-        "SELECT COUNT(*) AS n FROM uploads WHERE owner_id=?",
-        user.id,
-      ).first<any>();
-      if (open?.n >= 3)
-        throw new HttpError(
-          "Você já tem envios em andamento. Conclua ou cancele antes de iniciar outro.",
-          429,
-        );
       if (await query("SELECT id FROM files WHERE hash=?", b.hash).first())
         throw new HttpError(
           "Este arquivo já foi enviado (SHA-256 idêntico).",
@@ -279,17 +234,22 @@ export async function handle(request: Request, path: string[]) {
       const upload = await bucket().createMultipartUpload(key, {
         httpMetadata: { contentType: "application/octet-stream" },
       });
-      await query(
-        "INSERT INTO uploads (id,owner_id,object_key,upload_id,name,size,hash,created_at) VALUES (?,?,?,?,?,?,?,?)",
-        uid,
-        user.id,
-        key,
-        upload.uploadId,
-        str(b.name),
-        b.size,
-        b.hash,
-        now(),
-      ).run();
+      try {
+        await query(
+          "INSERT INTO uploads (id,owner_id,object_key,upload_id,name,size,hash,created_at) VALUES (?,?,?,?,?,?,?,?)",
+          uid,
+          user.id,
+          key,
+          upload.uploadId,
+          str(b.name),
+          b.size,
+          b.hash,
+          now(),
+        ).run();
+      } catch (error) {
+        await upload.abort().catch(() => {});
+        throw error;
+      }
       return json({ id: uid });
     }
     if (route === "uploads" && id) {
@@ -298,17 +258,39 @@ export async function handle(request: Request, path: string[]) {
         "SELECT * FROM uploads WHERE id=? AND owner_id=?",
         id,
         user.id,
-      ).first<any>();
-      if (!row) throw new HttpError("Envio não encontrado.", 404);
+      ).first<StoredUpload>();
+      if (!row) {
+        if (request.method === "POST" && action === "complete") {
+          const saved = await query(
+            "SELECT id,status FROM files WHERE id=? AND owner_id=?",
+            id,
+            user.id,
+          ).first();
+          if (saved) return json(saved);
+        }
+        throw new HttpError("Envio não encontrado.", 404);
+      }
       const upload = bucket().resumeMultipartUpload(
         row.object_key,
         row.upload_id,
       );
       if (request.method === "DELETE") {
-        await upload.abort().catch(() => {});
-        await query("DELETE FROM uploads WHERE id=?", id).run();
+        const claim = await query(
+          "UPDATE uploads SET cancelled=1 WHERE id=? AND NOT EXISTS(SELECT 1 FROM files WHERE object_key=?)",
+          id,
+          row.object_key,
+        ).run();
+        if (claim.meta.changes) {
+          await upload.abort().catch(() => {});
+          await bucket().delete(row.object_key);
+          await query(
+            "DELETE FROM uploads WHERE id=? AND cancelled=1",
+            id,
+          ).run();
+        }
         return json({ ok: true });
       }
+      if (row.cancelled) throw new HttpError("Envio interrompido.", 410);
       if (request.method === "PUT" && action === "part") {
         const n = Number(url.searchParams.get("n"));
         if (!Number.isInteger(n) || n < 1 || n > 64)
@@ -320,20 +302,31 @@ export async function handle(request: Request, path: string[]) {
         );
         if (bytes.byteLength !== expected || expected <= 0)
           throw new HttpError("Tamanho da parte inválido.");
-        if (n === 1) validateHeader(bytes);
+        if (n === 1) {
+          try {
+            validateHeader(bytes);
+          } catch {
+            throw new HttpError("Arquivo não parece ser DLIS RP66 V1.");
+          }
+        }
         return json(await upload.uploadPart(n, bytes));
       }
       if (request.method === "POST" && action === "complete") {
-        const b = await body(request),
-          m = b.metadata;
-        const draft = b.draft === true;
-        if (JSON.stringify(m ?? null).length > 1_500_000)
-          throw new HttpError("Metadados do arquivo excedem o limite permitido.", 413);
-        if (!m || m.version !== "V1.00" || !Array.isArray(m.logicalFiles))
-          throw new HttpError("Metadados inválidos.");
+        const b = await body(request);
+        const parsed = uploadMetadata.safeParse(b.metadata);
         if (
-          !draft &&
-          (!b.authorized || !b.confirmed || !str(b.collection) || !str(b.company))
+          b.authorized !== true ||
+          b.confirmed !== true ||
+          !parsed.success ||
+          !parsed.data.logicalFiles.some((lf) =>
+            lf.frames.some((f) => f.channels.length > 0),
+          ) ||
+          (parsed.data.validation &&
+            !parsed.data.validation.some(
+              (v) => v.ok && (v.samples ?? 0) > 0,
+            )) ||
+          !str(b.collection) ||
+          !str(b.company)
         )
           throw new HttpError(
             "Confirme os metadados, a empresa e a autorização.",
@@ -343,15 +336,28 @@ export async function handle(request: Request, path: string[]) {
           b.parts.length !== Math.ceil(row.size / (8 * 1024 * 1024))
         )
           throw new HttpError("Envio incompleto.");
+        const m = parsed.data;
+        if (m.hash && m.hash !== row.hash)
+          throw new HttpError("SHA-256 divergente: o arquivo não foi aceito.");
         const alreadyStored = await bucket().head(row.object_key);
-        const object = alreadyStored || (await upload.complete(b.parts));
+        const object =
+          alreadyStored ||
+          (await upload.complete(b.parts).catch(async (error) => {
+            const completed = await bucket().head(row.object_key);
+            if (!completed) throw error;
+            return completed;
+          }));
         const downloaded = await bucket().get(row.object_key);
         if (!downloaded || object.size !== row.size)
           throw new HttpError("Arquivo incompleto.");
-        // SHA-256 nativo (DigestStream): não consome CPU de JavaScript do Worker.
-        const digestStream = new (crypto as any).DigestStream("SHA-256");
-        await downloaded.body.pipeTo(digestStream);
-        const actual = Array.from(new Uint8Array(await digestStream.digest))
+        const digest = sha256.create();
+        const reader = downloaded.body.getReader();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          digest.update(value);
+        }
+        const actual = Array.from(digest.digest())
           .map((v) => v.toString(16).padStart(2, "0"))
           .join("");
         if (actual !== row.hash) {
@@ -359,54 +365,82 @@ export async function handle(request: Request, path: string[]) {
           await query("DELETE FROM uploads WHERE id=?", id).run();
           throw new HttpError("SHA-256 divergente: o arquivo não foi aceito.");
         }
-        const status = draft ? "draft" : reviewStatus(m, str(b.company));
-        const types = [
-          ...new Set(
-            m.logicalFiles
-              .flatMap((lf: any) =>
-                lf.frames.flatMap((f: any) =>
-                  f.channels.map((c: any) => c.kind),
-                ),
-              )
-              .filter((t: any) => ["CBL", "VDL", "USIT", "GR"].includes(t)),
-          ),
-        ];
+        const origins = m.logicalFiles
+          .map((lf) => lf.origin?.company)
+          .filter(Boolean);
+        const match =
+          origins.length > 0 &&
+          origins.every((c) => companyMatches(c, b.company));
+        const status = match && !m.warnings?.length ? "pending" : "review";
+        const types = catalogTypes(m.logicalFiles);
         try {
-          await query(
-            "INSERT INTO files (id,hash,owner_id,publisher,original_name,size,object_key,well,field,company,collection,run,location,types,depth_label,metadata,status,visibility,authorization,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            id,
+          const [inserted] = await database().batch([
+            query(
+              "INSERT INTO files (id,hash,owner_id,publisher,original_name,size,object_key,well,field,company,collection,run,location,types,depth_label,metadata,status,visibility,authorization,created_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM uploads WHERE id=? AND cancelled=0)",
+              id,
+              actual,
+              user.id,
+              user.name,
+              row.name,
+              row.size,
+              row.object_key,
+              str(b.well),
+              str(b.field),
+              str(b.company),
+              str(b.collection),
+              str(b.run),
+              ["onshore", "offshore"].includes(b.location)
+                ? b.location
+                : "unknown",
+              JSON.stringify(types),
+              m.validation
+                ? catalogDepthLabel(m.validation)
+                : str(b.depthLabel),
+              JSON.stringify(m),
+              status,
+              ["private", "unlisted"].includes(b.visibility)
+                ? b.visibility
+                : "public",
+              1,
+              now(),
+              id,
+            ),
+            query("DELETE FROM uploads WHERE id=? AND cancelled=0", id),
+          ]);
+          if (!inserted.meta.changes) {
+            const saved = await query(
+              "SELECT id,status FROM files WHERE id=? AND hash=?",
+              id,
+              actual,
+            ).first();
+            if (saved) return json(saved);
+            await bucket().delete(row.object_key);
+            throw new HttpError("Envio interrompido.", 410);
+          }
+        } catch (error) {
+          const existing = await query(
+            "SELECT id,hash,status,object_key FROM files WHERE hash=? OR id=? ORDER BY id=? DESC LIMIT 1",
             actual,
-            user.id,
-            user.name,
-            row.name,
-            row.size,
-            row.object_key,
-            str(b.well),
-            str(b.field),
-            str(b.company),
-            str(b.collection),
-            str(b.run),
-            ["onshore", "offshore"].includes(b.location)
-              ? b.location
-              : "unknown",
-            JSON.stringify(types),
-            str(b.depthLabel),
-            JSON.stringify(m),
-            status,
-            ["private", "unlisted"].includes(b.visibility)
-              ? b.visibility
-              : "public",
-            draft ? 0 : 1,
-            now(),
-          ).run();
-        } catch (e) {
-          await bucket().delete(row.object_key);
+            id,
+            id,
+          ).first<{
+            id: string;
+            hash: string;
+            status: string;
+            object_key: string;
+          }>();
+          if (!existing) throw error;
+          if (existing.id === id && existing.hash === actual)
+            return json({ id, status: existing.status });
+          if (existing.object_key !== row.object_key) {
+            await bucket().delete(row.object_key);
+            await query("DELETE FROM uploads WHERE id=?", id).run();
+          }
           throw new HttpError(
-            "Arquivo duplicado ou publicação não pôde ser registrada.",
+            "Este arquivo já foi enviado (SHA-256 idêntico).",
             409,
           );
         }
-        await query("DELETE FROM uploads WHERE id=?", id).run();
         return json({ id, status });
       }
     }
@@ -419,13 +453,13 @@ export async function handle(request: Request, path: string[]) {
               "SELECT * FROM analyses WHERE owner_id=? AND hash=? ORDER BY updated_at DESC",
               user.id,
               hash,
-            ).all()
+            ).all<{ points?: string; settings?: string }>()
           : await query(
               "SELECT id,hash,file_name,name,updated_at FROM analyses WHERE owner_id=? ORDER BY updated_at DESC LIMIT 200",
               user.id,
-            ).all();
+            ).all<{ points?: string; settings?: string }>();
         return json({
-          analyses: r.results.map((a: any) => ({
+          analyses: r.results.map((a) => ({
             ...a,
             points: a.points ? JSON.parse(a.points) : undefined,
             settings: a.settings ? JSON.parse(a.settings) : undefined,
@@ -453,6 +487,11 @@ export async function handle(request: Request, path: string[]) {
           )
             throw new HttpError("Ponto sem referência válida ao array.");
         }
+        if (
+          b.settings?.wellAssessment !== undefined &&
+          !readWellAssessment(b.settings.wellAssessment, b.hash)
+        )
+          throw new HttpError("Dados inválidos.");
         if (b.settings?.regions !== undefined) {
           try {
             b.settings.regions = validateRegions(b.settings.regions, b.hash);
@@ -464,7 +503,7 @@ export async function handle(request: Request, path: string[]) {
         const existing = await query(
           "SELECT owner_id,hash FROM analyses WHERE id=?",
           aid,
-        ).first<any>();
+        ).first<{ owner_id: string; hash: string }>();
         if (
           existing &&
           (existing.owner_id !== user.id || existing.hash !== b.hash)
@@ -550,7 +589,7 @@ export async function handle(request: Request, path: string[]) {
           await query(
             "SELECT * FROM files WHERE owner_id=? ORDER BY created_at DESC",
             u.id,
-          ).all()
+          ).all<FileJsonColumns>()
         ).results.map(parseFile),
       });
     }
@@ -559,51 +598,32 @@ export async function handle(request: Request, path: string[]) {
       if (id === "users") {
         if (request.method === "GET")
           return json({
-            users: (
-              await query(
-                "SELECT * FROM users ORDER BY created_at DESC LIMIT 500",
-              ).all()
-            ).results,
+            users: await listAdminUsers(),
           });
         if (request.method !== "POST")
           throw new HttpError("Método não permitido.", 405);
         const b = await body(request);
         if (!["user", "publisher", "admin"].includes(b.role) || b.id === u.id)
           throw new HttpError("Papel inválido ou alteração da própria conta.");
-        const target = await query("SELECT role FROM users WHERE id=?", b.id).first<any>();
-        if (!target) throw new HttpError("Usuário não encontrado.", 404);
-        if (target.role === "admin" && b.role !== "admin") {
-          const admins = await query("SELECT COUNT(*) AS n FROM users WHERE role='admin'").first<any>();
-          if (admins?.n <= 1)
-            throw new HttpError("Não é possível rebaixar o último administrador.");
-        }
         await query("UPDATE users SET role=? WHERE id=?", b.role, b.id).run();
-        await audit(u.id, "user.role", b.id, { from: target.role, to: b.role }, requestId);
         return json({ ok: true });
       }
       if (id === "files") {
         if (request.method === "GET")
           return json({
-            files: (
-              await query(
-                "SELECT * FROM files WHERE status!='draft' ORDER BY created_at DESC LIMIT 500",
-              ).all()
-            ).results.map(parseFile),
+            files: await listAdminFiles(),
           });
         if (request.method !== "POST")
           throw new HttpError("Método não permitido.", 405);
         const b = await body(request);
         if (!["validated", "review", "pending", "archived"].includes(b.status))
           throw new HttpError("Status inválido.");
-        const target = await query("SELECT status FROM files WHERE id=?", b.id).first<any>();
-        if (!target || target.status === "draft")
-          throw new HttpError("Arquivo não encontrado.", 404);
         if (b.status === "validated" && (!b.reviewed || !str(b.note)))
           throw new HttpError(
             "Abra o arquivo, revise os dados e registre uma justificativa.",
           );
         await query(
-          "UPDATE files SET status=?,collection=COALESCE(?,collection),review_note=?,reviewer_id=?,published_at=? WHERE id=?",
+          "UPDATE files SET status=?,collection=COALESCE(?,collection),review_note=?,reviewer_id=?,published_at=? WHERE id=? AND status!='deleting'",
           b.status,
           str(b.collection) || null,
           str(b.note, 2000),
@@ -611,29 +631,21 @@ export async function handle(request: Request, path: string[]) {
           b.status === "validated" ? now() : null,
           b.id,
         ).run();
-        await audit(u.id, "file.review", b.id, { status: b.status }, requestId);
         return json({ ok: true });
       }
     }
     throw new HttpError("Recurso não encontrado.", 404);
-  } catch (e: any) {
+  } catch (e) {
     if (!(e instanceof HttpError))
-      console.error(
-        "[STRATA API] erro inesperado",
-        requestId,
-        request.method,
-        path.slice(0, 2).join("/"),
-        e?.name,
-      );
+      console.error("[STRATA API] unexpected server error");
     return json(
       {
         error:
           e instanceof HttpError
             ? e.message
             : "Serviço temporariamente indisponível. Seus dados não foram descartados.",
-        requestId,
       },
-      e.status || 503,
+      e instanceof HttpError ? e.status : 503,
     );
   }
 }

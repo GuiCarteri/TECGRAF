@@ -1,28 +1,73 @@
 import { DLISFile } from "../lib/vendor/dlis-parser/index.js";
 import { validateHeader, extractMetadata, sha256 } from "../lib/dlis/core.js";
-let dlis: any = null;
-(self as any).postMessage({ ready: true });
+import { inspectFrames } from "../lib/dlis/inspect.js";
+import { sha256 as streamingHash } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import type { DecodedFrame } from "../lib/dlis/types";
+let dlis: DLISFile | null = null;
 self.onmessage = async ({ data }) => {
-  const { id, type, buffer, logicalFileIndex, frameKey, channels } = data;
+  const { id, type, logicalFileIndex, frameKey, channels } = data;
   try {
-    if (type === "parse") {
+    if (type === "inspect") {
+      const file: File = data.file;
+      if (file.size > 512 * 1024 * 1024)
+        throw Error("O limite de envio é 512 MB por arquivo.");
+      validateHeader(await file.slice(0, 84).arrayBuffer());
+      const bytes = new Uint8Array(file.size);
+      const hash = streamingHash.create();
+      const block = 4 * 1024 * 1024;
+      for (let offset = 0; offset < file.size; offset += block) {
+        const chunk = new Uint8Array(
+          await file.slice(offset, offset + block).arrayBuffer(),
+        );
+        bytes.set(chunk, offset);
+        hash.update(chunk);
+        self.postMessage({
+          id,
+          progress: "Verificando integridade do arquivo…",
+          percent: Math.round((40 * (offset + chunk.length)) / file.size),
+        });
+      }
+      self.postMessage({
+        id,
+        progress: "Lendo estrutura e metadados do DLIS…",
+        percent: 41,
+      });
+      const parsed = DLISFile.fromBuffer(bytes.buffer);
+      const metadata = inspectFrames(parsed, (n: number, total: number) =>
+        self.postMessage({
+          id,
+          progress: "Lendo metadados e validando os frames…",
+          percent: 45 + Math.round((55 * n) / total),
+        }),
+      );
+      self.postMessage({
+        id,
+        result: { ...metadata, hash: bytesToHex(hash.digest()) },
+      });
+    } else if (type === "parse") {
       dlis = null;
-      (self as any).postMessage({
+      self.postMessage({
         id,
         progress: "Verificando integridade do arquivo…",
       });
+      const buffer = await (data.file as File).arrayBuffer();
       validateHeader(buffer);
       const hash = await sha256(buffer);
-      (self as any).postMessage({
+      self.postMessage({
         id,
         progress: "Lendo estrutura e metadados do DLIS…",
       });
       dlis = DLISFile.fromBuffer(buffer);
-      if (!dlis.logicalFiles.some((lf: any) => lf.frames.size))
+      if (
+        !dlis.logicalFiles.some(
+          (lf: { frames: Map<string, unknown> }) => lf.frames.size,
+        )
+      )
         throw new Error(
           "Nenhum frame com metadados reconhecidos. O arquivo pode usar uma extensão não suportada.",
         );
-      (self as any).postMessage({
+      self.postMessage({
         id,
         result: { ...extractMetadata(dlis), hash },
       });
@@ -34,11 +79,11 @@ self.onmessage = async ({ data }) => {
         throw new Error(
           "Frame contém canais sem metadados completos. Decodificação bloqueada.",
         );
-      (self as any).postMessage({
+      self.postMessage({
         id,
         progress: "Decodificando canais selecionados…",
       });
-      const result = frame.decode({ channels });
+      const result: DecodedFrame | null = frame.decode({ channels });
       if (!result?.frameCount)
         throw new Error(
           "Frame não pôde ser decodificado ou não contém amostras.",
@@ -52,15 +97,20 @@ self.onmessage = async ({ data }) => {
           throw new Error("Channel possui dimensão incompatível.");
       }
 
-      (self as any).postMessage({ id, result }, [
-        ...Object.values(result.data).map((a: any) => a.buffer),
-        result.frameNumbers.buffer,
-      ]);
+      self.postMessage(
+        { id, result },
+        {
+          transfer: [
+            ...Object.values(result.data).map((array) => array.buffer),
+            result.frameNumbers.buffer,
+          ],
+        },
+      );
     }
-  } catch (e: any) {
-    (self as any).postMessage({
+  } catch (e) {
+    self.postMessage({
       id,
-      error: e.message || "Falha na leitura do DLIS.",
+      error: e instanceof Error ? e.message : "Falha na leitura do DLIS.",
     });
   }
 };

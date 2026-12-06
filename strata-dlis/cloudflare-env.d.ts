@@ -5,6 +5,5 @@ declare namespace Cloudflare {
     SUPABASE_URL?: string;
     SUPABASE_ANON_KEY?: string;
     ADMIN_USER_IDS?: string;
-    ALLOWED_ORIGINS?: string;
   }
 }

@@ -8,11 +8,11 @@
  */
 
 import {
-  RC, RC_SIZE, NULL_VALUES,
+  RC_SIZE, NULL_VALUES,
   LRS_EFLR, LRS_PREDECESSOR, LRS_SUCCESSOR, LRS_CHECKSUM, LRS_TRAILING, LRS_PADDING,
 } from './constants.js';
 import { BinaryReader } from './BinaryReader.js';
-import { parseEFLR, getAttr, normalizeRC, scanChannelOBNAMEs } from './eflr.js';
+import { parseEFLR, getAttr, normalizeRC } from './eflr.js';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -179,6 +179,8 @@ function processFileHeader(eflr, out) {
 
 function processOrigin(eflr, out) {
   for (const obj of eflr.objects) {
+    const date = getAttr(obj, 'CREATION-TIME');
+    const zone = date?.rp66Zone;
     out.origins.push({
       key:          obj.name ? obnameKey(obj.name) : '',
       fileId:       getAttr(obj, 'FILE-ID') || '',
@@ -188,7 +190,8 @@ function processOrigin(eflr, out) {
       fileType:     getAttr(obj, 'FILE-TYPE') || '',
       product:      getAttr(obj, 'PRODUCT') || '',
       version:      getAttr(obj, 'VERSION') || '',
-      creationTime: getAttr(obj, 'CREATION-TIME'),   // Date | null
+      creationTime: date instanceof Date ? date.toISOString().replace(/Z$/, zone === 2 ? 'Z' : '') : null,
+      creationTimeZone: ['local-standard', 'local-daylight', 'GMT'][zone] || null,
       orderNumber:  getAttr(obj, 'ORDER-NUMBER') || '',
       descentNumber:getAttr(obj, 'DESCENT-NUMBER') ?? 1,
       runNumber:    getAttr(obj, 'RUN-NUMBER') ?? null,
@@ -237,7 +240,7 @@ function processChannels(eflr, channels) {
   }
 }
 
-function extractChanRefs(obj, rawData) {
+function extractChanRefs(obj) {
   const raw = getAttr(obj, 'CHANNELS');
   if (!raw) return [];
   const arr = Array.isArray(raw) ? raw : [raw];
@@ -248,7 +251,7 @@ function extractChanRefs(obj, rawData) {
   return refs;
 }
 
-function processFrames(eflr, rawData, frames) {
+function processFrames(eflr, frames) {
   let inheritedRefs = []; // carry chanRefs from empty-name "header" objects (Baker Hughes Atlas)
   for (const obj of eflr.objects) {
     if (!obj.name) continue;
@@ -256,13 +259,13 @@ function processFrames(eflr, rawData, frames) {
     if (!obj.name.name) {
       // Empty-name object: Baker Hughes puts CHANNELS values here; the next named object
       // references this frame in FDATA but has no CHANNELS override of its own.
-      const refs = extractChanRefs(obj, rawData);
+      const refs = extractChanRefs(obj);
       if (refs.length > 0) inheritedRefs = refs;
       continue; // no FDATA for empty-name key — do not add to frames
     }
 
     const key = obnameKey(obj.name);
-    let chanRefs = extractChanRefs(obj, rawData);
+    let chanRefs = extractChanRefs(obj);
     if (chanRefs.length === 0 && inheritedRefs.length > 0) chanRefs = inheritedRefs;
     inheritedRefs = [];
 
@@ -296,8 +299,6 @@ function processParameters(eflr, parameters) {
 
 // ── Frame decoder ────────────────────────────────────────────────────────────
 
-const DEPTH_RE    = /^(DEPTH|TDEP|TIME|ETIM|DBTM|MD|TVD|DEPT)$/i;
-const WAVEFORM_RE = /WAVE|WVFM|VDL|WVFT|WVLT|WVFR|DTCO|WF/i;
 
 /**
  * Decode all FDATA blocks for one frame and return typed arrays.
@@ -344,7 +345,7 @@ function decodeFrame(frameMeta, channels, iflrBlocks, selectedNames) {
     // UVARI frame number takes 1-4 bytes; use 1 for count estimation
     if (bytesPerFrame > 0) totalFrames += Math.max(0, Math.floor(bodyLen / (1 + bytesPerFrame)));
   }
-  if (totalFrames === 0) totalFrames = 256; // safe initial allocation
+  if (totalFrames === 0) throw new Error('Frame truncado ou sem amostras completas.');
 
   // ── Allocate output arrays ────────────────────────────────────
   const buffers = {};
@@ -553,9 +554,11 @@ export class Frame {
 
 export class LogicalFile {
   /** @internal */
-  constructor({ id, origin, channels, frames, parameters, iflrMap }) {
+  constructor({ id, origin, origins, tools, channels, frames, parameters, iflrMap }) {
     this.id         = id;
     this.origin     = origin || null;
+    this.origins = origins;
+    this.tools = tools;
     this._channels  = channels;  // Map<key, ChannelInfo>
     this._frameMeta = frames;    // Map<key, frameMeta>
     this._iflrMap   = iflrMap;   // Map<key, [{data, bodyOffset}]>
@@ -643,15 +646,22 @@ export class DLISFile {
     const logicalFiles=[];
     const groupIds=[...new Set(eflrRecords.map(r=>r.logicalIndex))];
     for(const group of groupIds){
-      const channels=new Map(), frames=new Map(), parameters=[], origins=[], fileHeaders=[];
+      const channels=new Map(), frames=new Map(), parameters=[], origins=[], tools=[], fileHeaders=[];
       for(const rec of eflrRecords.filter(r=>r.logicalIndex===group)){
         try{
           const eflr=parseEFLR(rec.data), st=eflr.type.toUpperCase();
           switch(st){
             case 'FILE-HEADER': processFileHeader(eflr,{fileHeaders});break;
             case 'ORIGIN': processOrigin(eflr,{origins});break;
+            case 'TOOL':
+              for (const obj of eflr.objects) if (obj.name) tools.push({
+                key: obnameKey(obj.name), name: obj.name.name,
+                genericName: getAttr(obj, 'GENERIC-NAME') || '',
+                trademarkName: getAttr(obj, 'TRADEMARK-NAME') || '',
+              });
+              break;
             case 'CHANNEL': processChannels(eflr,channels);break;
-            case 'FRAME': processFrames(eflr,rec.data,frames);break;
+            case 'FRAME': processFrames(eflr,frames);break;
             case 'PARAMETER': processParameters(eflr,parameters);break;
           }
         }catch(e){warnings.push('Logical file '+group+': metadados não decodificados: '+e.message);}
@@ -659,7 +669,7 @@ export class DLISFile {
       const localMap=new Map();
       for(const [key,blocks] of iflrMap) if(key.startsWith(group+'|')) localMap.set(key.slice(String(group).length+1),blocks);
       const origin=origins[0]||null;
-      logicalFiles.push(new LogicalFile({id:fileHeaders[0]?.id||'',origin,channels,frames,parameters,iflrMap:localMap}));
+      logicalFiles.push(new LogicalFile({id:fileHeaders[0]?.id||'',origin,origins,tools,channels,frames,parameters,iflrMap:localMap}));
     }
 
     return new DLISFile({ sul, logicalFiles, warnings });

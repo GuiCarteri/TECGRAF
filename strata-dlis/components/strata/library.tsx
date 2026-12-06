@@ -1,5 +1,4 @@
 "use client";
-import { Hero } from "./hero";
 import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
 import {
@@ -18,6 +17,15 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api, formatBytes } from "@/lib/api";
+import {Landing} from "./landing";
+import { Thumbnail } from "./thumbnail";
+import {
+  emptyTechnicalFilters,
+  matchesTechnicalFilters,
+  readCatalogFiles,
+  type CatalogFile,
+} from "@/lib/catalog";
+import { CatalogDashboard } from "./catalog-dashboard";
 import { Pick } from "./controls";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -26,38 +34,110 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from "@/components/ui/empty";
-export function Library() {
-  const { translate, message, locale } = useI18n();
-  const [files, setFiles] = useState<any[]>([]),
+export function Library({landing=false}:{landing?:boolean}={}) {
+  const { translate, message, locale, number, date } = useI18n();
+  function depthInterval(label: string | null) {
+    const match = label?.match(/^(-?\d+\.\d+)–(-?\d+\.\d+) m$/);
+    if (!match) return label || translate("Não disponível");
+    const digits = { minimumFractionDigits: 3, maximumFractionDigits: 3 };
+    return (
+      number(Number(match[1]), digits) +
+      "–" +
+      number(Number(match[2]), digits) +
+      " m"
+    );
+  }
+  const [files, setFiles] = useState<CatalogFile[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
+    [filters, setFilters] = useState(emptyTechnicalFilters),
+    [retry, setRetry] = useState(0),
     [q, setQ] = useState(""),
     [source, setSource] = useState(""),
     [location, setLocation] = useState(""),
     [type, setType] = useState(""),
+    [dashboard, setDashboard] = useState(false),
     [view, setView] = useState("grid");
   const load = () => {
     setLoading(true);
-    setError("");
-    api("files")
-      .then((d) => setFiles(d.files))
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+    setRetry((n) => n + 1);
   };
-  useEffect(load, []);
+  useEffect(() => {
+    const lifecycle = new AbortController();
+    let inFlight = false;
+    let invalidated = false;
+    const refresh = async () => {
+      if (inFlight || lifecycle.signal.aborted) return;
+      inFlight = true;
+      try {
+        const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(60000)]);
+        const items = readCatalogFiles(await api("files", { signal }));
+        if (!lifecycle.signal.aborted) {
+          setFiles(items);
+          setError("");
+        }
+      } catch (e) {
+        if (!lifecycle.signal.aborted)
+          setError(e instanceof Error ? e.message : "NETWORK_ERROR");
+      } finally {
+        inFlight = false;
+        if (!lifecycle.signal.aborted) {
+          setLoading(false);
+          if (invalidated) {
+            invalidated = false;
+            void refresh();
+          }
+        }
+      }
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const channel = window.BroadcastChannel
+      ? new BroadcastChannel("strata-catalog")
+      : null;
+    if (channel) channel.onmessage = () => {
+      if (inFlight) invalidated = true;
+      else void refresh();
+    };
+    const timer = window.setInterval(visible, 30000);
+    window.addEventListener("focus", visible);
+    document.addEventListener("visibilitychange", visible);
+    void refresh();
+    return () => {
+      lifecycle.abort();
+      channel?.close();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", visible);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [retry]);
   const sources = [...new Set(files.map((f) => f.collection))].sort();
   const filtered = files.filter(
     (f) =>
       (!q ||
-        [f.well, f.company, f.field, f.run, f.original_name, f.collection]
+        [
+          f.well,
+          f.company,
+          f.field,
+          f.run,
+          f.original_name,
+          f.collection,
+          ...(f.summary?.wells || []),
+          ...(f.summary?.fields || []),
+          ...(f.summary?.tools || []),
+          ...(f.summary?.channels.map((c) => c.name) || []),
+        ]
           .join(" ")
           .toLowerCase()
           .includes(q.toLowerCase())) &&
+      matchesTechnicalFilters(f, filters) &&
       (!source || f.collection === source) &&
       (!location || f.location === location) &&
       (!type || f.types.includes(type)),
   );
   const clear = () => {
+    setFilters(emptyTechnicalFilters);
     setQ("");
     setSource("");
     setLocation("");
@@ -65,42 +145,42 @@ export function Library() {
   };
   return (
     <div className="library-page">
-      <Hero />
-      <div className="page-heading">
+      {landing&&<Landing files={files} ready={!loading&&!error}/>}
+      <div className="page-heading" id="catalog">
         <div>
           <div className="eyebrow">{translate("EXPLORAR DADOS")}</div>
-          <h2 className="section-title">
+          <h1>
             {translate("Biblioteca pública")}
             <span className="title-period">.</span>
-          </h2>
+          </h1>
           <p>
             {translate(
-              "Perfis de poços, organizados por fonte. Dados reais, do arquivo à análise.",
+              "Consulte curvas, ferramentas e intervalos de profundidade por fonte.",
             )}
           </p>
         </div>
-        <a className="button primary" href="/publish">
-          <Upload size={17} />
-          {translate("Publicar arquivo")}
-        </a>
+        <div className="row">
+          <a className="button" href="/wells">{translate("Árvore de poços")}</a>
+          <a className="button primary" href="/publish"><Upload size={17} />{translate("Publicar arquivo")}</a>
+        </div>
       </div>
       <div className="stats-strip">
         <div>
           <Database />
-          <strong>{files.length.toString().padStart(2, "0")}</strong>
+          <strong>{number(files.length, { minimumIntegerDigits: 2 })}</strong>
           <span>{translate("Arquivos publicados")}</span>
         </div>
         <div>
           <FolderOpen />
-          <strong>{sources.length.toString().padStart(2, "0")}</strong>
+          <strong>{number(sources.length, { minimumIntegerDigits: 2 })}</strong>
           <span>{translate("Coleções disponíveis")}</span>
         </div>
         <div>
           <Layers3 />
           <strong>
-            {new Set(files.map((f) => f.well).filter(Boolean)).size
-              .toString()
-              .padStart(2, "0")}
+            {number(new Set(files.map((f) => f.well).filter(Boolean)).size, {
+              minimumIntegerDigits: 2,
+            })}
           </strong>
           <span>{translate("Poços na biblioteca")}</span>
         </div>
@@ -159,6 +239,38 @@ export function Library() {
               </button>
             ))}
           </div>
+          <details className="technical-filters">
+            <summary>{translate("Filtros técnicos")}</summary>
+            {(
+              [
+                ["well", "Nome do poço"],
+                ["field", "Campo"],
+                ["curve", "Curva"],
+                ["tool", "Ferramenta"],
+                ["minDepth", "De (m)"],
+                ["maxDepth", "Até (m)"],
+              ] as const
+            ).map(([key, label]) => (
+              <label className="form-field" key={key}>
+                {translate(label)}
+                <input
+                  type={key.endsWith("Depth") ? "number" : "search"}
+                  step={key.endsWith("Depth") ? "any" : undefined}
+                  value={filters[key]}
+                  onChange={(e) =>
+                    setFilters({ ...filters, [key]: e.target.value })
+                  }
+                />
+              </label>
+            ))}
+            {filters.minDepth &&
+              filters.maxDepth &&
+              Number(filters.minDepth) > Number(filters.maxDepth) && (
+                <p role="alert">
+                  {translate("Intervalo de profundidade inválido.")}
+                </p>
+              )}
+          </details>
           <div className="filter-note">
             <FileSearch size={21} />
             <b>{translate("Da fonte à amostra")}</b>
@@ -186,18 +298,32 @@ export function Library() {
                 onChange={(e) => setQ(e.target.value)}
               />
             </div>
+            <button
+              type="button"
+              className="button analytics-toggle"
+              aria-pressed={dashboard}
+              onClick={() => setDashboard(!dashboard)}
+            >
+              {translate("Painel de dados")}
+            </button>
             <div className="view-buttons">
               <button
                 aria-label={translate("Exibir em cards")}
-                aria-pressed={view === "grid"}
-                onClick={() => setView("grid")}
+                aria-pressed={!dashboard && view === "grid"}
+                onClick={() => {
+                  setDashboard(false);
+                  setView("grid");
+                }}
               >
                 <Grid2X2 size={18} />
               </button>
               <button
                 aria-label={translate("Exibir em lista")}
-                aria-pressed={view === "list"}
-                onClick={() => setView("list")}
+                aria-pressed={!dashboard && view === "list"}
+                onClick={() => {
+                  setDashboard(false);
+                  setView("list");
+                }}
               >
                 <List size={19} />
               </button>
@@ -206,8 +332,10 @@ export function Library() {
           <div className="results-heading">
             <h2>{source || translate("Todas as coleções")}</h2>
             <span>
-              {filtered.length}
-              {translate("arquivo")}
+              {translate(
+                filtered.length === 1 ? "{count} arquivo" : "{count} arquivos",
+                { count: filtered.length },
+              )}
             </span>
           </div>
           {loading ? (
@@ -265,6 +393,8 @@ export function Library() {
                 {translate("Publicação sujeita a validação e autorização.")}
               </div>
             </Empty>
+          ) : dashboard ? (
+            <CatalogDashboard files={filtered} />
           ) : (
             sources
               .filter((s) => filtered.some((f) => f.collection === s))
@@ -289,6 +419,9 @@ export function Library() {
                               {translate("Validado")}
                             </span>
                           </div>
+                          {f.summary?.thumbnail && (
+                            <Thumbnail trace={f.summary.thumbnail} />
+                          )}
                           <h3>{f.well || translate("Poço não informado")}</h3>
                           <p>
                             {f.field || translate("Campo não informado")} ·{" "}
@@ -302,19 +435,92 @@ export function Library() {
                           <dl>
                             <div>
                               <dt>{translate("Profundidade")}</dt>
-                              <dd>
-                                {f.depth_label || translate("Não disponível")}
-                              </dd>
+                              <dd>{depthInterval(f.depth_label)}</dd>
                             </div>
                             <div>
                               <dt>{translate("Arquivo")}</dt>
                               <dd>{formatBytes(f.size, locale)}</dd>
                             </div>
                           </dl>
+                          {f.summary && (
+                            <details className="catalog-details">
+                              <summary>
+                                {translate("Metadados do DLIS")}
+                              </summary>
+                              <dl>
+                                <div>
+                                  <dt>{translate("Frames")}</dt>
+                                  <dd>{number(f.summary.frameCount)}</dd>
+                                </div>
+                                <div>
+                                  <dt>{translate("Amostras legíveis")}</dt>
+                                  <dd>
+                                    {f.summary.samples?.toLocaleString(
+                                      locale,
+                                    ) ?? "—"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>{translate("Ferramenta")}</dt>
+                                  <dd>
+                                    {f.summary.toolDetails
+                                      .map((t) =>
+                                        [
+                                          t.name,
+                                          [t.genericName, t.trademarkName]
+                                            .filter(Boolean)
+                                            .join(" · "),
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" — "),
+                                      )
+                                      .join(", ") || "—"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>{translate("Criação do arquivo")}</dt>
+                                  <dd>
+                                    {f.summary.dates
+                                      .map((value) =>
+                                        /^\d{4}-\d{2}-\d{2}T.*Z$/.test(value) &&
+                                        Number.isFinite(Date.parse(value))
+                                          ? date(value, {
+                                              year: "numeric",
+                                              month: "short",
+                                              day: "numeric",
+                                              hour: "2-digit",
+                                              minute: "2-digit",
+                                              second: "2-digit",
+                                              timeZone: "UTC",
+                                              timeZoneName: "short",
+                                            })
+                                          : value,
+                                      )
+                                      .join(", ") || "—"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>{translate("Curva")}</dt>
+                                  <dd>
+                                    {f.summary.channels
+                                      .map((c) =>
+                                        c.unit
+                                          ? c.name + " (" + c.unit + ")"
+                                          : c.name,
+                                      )
+                                      .join(", ") || "—"}
+                                  </dd>
+                                </div>
+                              </dl>
+                            </details>
+                          )}
                           <div className="card-publisher">
-                            {new Date(f.published_at).toLocaleDateString(
-                              locale,
-                            )}{" "}
+                            {f.published_at &&
+                            !Number.isNaN(Date.parse(f.published_at))
+                              ? new Date(f.published_at).toLocaleDateString(
+                                  locale,
+                                )
+                              : translate("Não disponível")}{" "}
                             · {f.publisher}
                           </div>
                           <a

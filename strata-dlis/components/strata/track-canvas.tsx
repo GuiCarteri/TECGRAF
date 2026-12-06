@@ -1,8 +1,9 @@
 "use client";
-import { useI18n } from "@/lib/i18n/provider";
+import { useI18n, useDarkTheme } from "@/lib/i18n/provider";
 import { RegionEditor } from "./regions";
 import type { Region } from "@/lib/dlis/regions";
 import { useRef, useEffect } from "react";
+import { lowerBound } from "@/lib/dlis/profile-curves";
 import { drawTrack, locate, type Track } from "@/lib/dlis/plotting";
 export function TrackCanvas({
   track,
@@ -32,6 +33,7 @@ export function TrackCanvas({
   onRegions?: (r: Region[]) => void;
 }) {
   const { translate } = useI18n();
+  const dark = useDarkTheme();
   const ref = useRef<HTMLCanvasElement>(null),
     drag = useRef<{
       y: number;
@@ -45,7 +47,8 @@ export function TrackCanvas({
     const render = () => {
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => {
-        if (ref.current) drawTrack(ref.current, track, from, to, agc);
+        if (ref.current)
+          drawTrack(ref.current, track, from, to, agc, undefined, dark);
       });
     };
     render();
@@ -56,7 +59,7 @@ export function TrackCanvas({
       cancelAnimationFrame(pending);
       cancelAnimationFrame(hoverFrame.current);
     };
-  }, [track, from, to, agc]);
+  }, [track, from, to, agc, dark]);
   const hit = (e: React.PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
     return locate(
@@ -65,9 +68,9 @@ export function TrackCanvas({
       (e.clientX - r.left) / r.width,
     );
   };
-  const visible = track.index.indices.some(
-    (i: number) => track.depth[i] >= from && track.depth[i] <= to,
-  );
+  const ids = track.index.indices;
+  const visible =
+    lowerBound(track.depth, ids, from) < lowerBound(track.depth, ids, to, true);
   return (
     <div className="track-plot">
       <canvas

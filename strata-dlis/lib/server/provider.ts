@@ -1,3 +1,4 @@
+import { authConfig } from "../auth-input";
 import { env } from "cloudflare:workers";
 import { cookies } from "next/headers";
 import { HttpError } from "./errors";
@@ -22,12 +23,14 @@ export type ProviderResponse = {
   user?: ProviderUser;
 } & ProviderUser;
 const options = { httpOnly: true, sameSite: "lax" as const, path: "/" };
+export function providerKind() {
+  const config = authConfig(env.SUPABASE_URL, env.SUPABASE_ANON_KEY);
+  if (config.configured) return "supabase";
+  if (import.meta.env.DEV && !config.url && !config.key) return "local";
+  return null;
+}
 export function providerConfigured() {
-  return (
-    /^https:\/\/[^/]+$/.test(
-      String(env.SUPABASE_URL || "").replace(/\/$/, ""),
-    ) && !!env.SUPABASE_ANON_KEY
-  );
+  return providerKind() !== null;
 }
 export async function providerRequest(
   path: string,
@@ -35,15 +38,21 @@ export async function providerRequest(
   token?: string,
   method?: string,
 ): Promise<ProviderResponse> {
+  if (import.meta.env.DEV && providerKind() === "local") {
+    const { localRequest } = await import("./local-identity");
+    return localRequest(path, body, token, method);
+  }
   if (!providerConfigured()) throw new HttpError("AUTH_NOT_CONFIGURED", 503);
   let response: Response;
   try {
     response = await fetch(
-      String(env.SUPABASE_URL).replace(/\/$/, "") + "/auth/v1/" + path,
+      authConfig(env.SUPABASE_URL, env.SUPABASE_ANON_KEY).url +
+        "/auth/v1/" +
+        path,
       {
         method: method || (body ? "POST" : "GET"),
         headers: {
-          apikey: env.SUPABASE_ANON_KEY!,
+          apikey: authConfig(env.SUPABASE_URL, env.SUPABASE_ANON_KEY).key,
           "Content-Type": "application/json",
           ...(token ? { Authorization: "Bearer " + token } : {}),
         },
@@ -59,7 +68,7 @@ export async function providerRequest(
     error_code?: string;
   };
   if (!response.ok) {
-    const code = data.code || data.error_code;
+    const code = data.error_code || data.code;
     const mapped: Record<string, string> = {
       invalid_credentials: "AUTH_INVALID_CREDENTIALS",
       email_not_confirmed: "AUTH_EMAIL_UNCONFIRMED",
@@ -80,14 +89,13 @@ export async function providerRequest(
   return data;
 }
 export async function providerUser(): Promise<Identity | null> {
-  if (!providerConfigured()) throw new HttpError("AUTH_NOT_CONFIGURED", 503);
   const token = (await cookies()).get("strata_access")?.value;
   if (!token) return null;
   try {
     const u = await providerRequest("user", undefined, token);
     if (!u.id || !u.email || !u.email_confirmed_at) return null;
     return {
-      userId: "supabase:" + u.id,
+      userId: providerKind() + ":" + u.id,
       email: u.email,
       displayName: u.user_metadata?.name || u.email,
       fullName: u.user_metadata?.name || null,

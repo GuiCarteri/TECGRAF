@@ -1,6 +1,7 @@
 "use client";
 import { useI18n } from "@/lib/i18n/provider";
 import { useState, useEffect } from "react";
+import { loginError } from "@/lib/auth-input";
 import { safeNext } from "@/lib/auth-policy";
 import {
   InputOTP,
@@ -13,9 +14,13 @@ type AuthResult = { error?: string; verify?: boolean; message?: string };
 export function EmailForm({
   initial = "login",
   next = "/account",
+  initialError,
+  initialConfigured,
 }: {
   initial?: string;
   next?: string;
+  initialError?: string;
+  initialConfigured?: boolean;
 }) {
   const { translate, message: localizeMessage } = useI18n();
   const [mode, setMode] = useState<FormMode>(
@@ -26,15 +31,25 @@ export function EmailForm({
     [name, setName] = useState(""),
     [token, setToken] = useState(""),
     [verifyType, setVerifyType] = useState("signup"),
-    [error, setError] = useState(""),
+    [error, setError] = useState(
+      loginError(initialError) ||
+        (initialConfigured === false ? "AUTH_NOT_CONFIGURED" : ""),
+    ),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
-  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [local, setLocal] = useState<boolean | null>(null);
+  const [configured, setConfigured] = useState<boolean | null>(
+    initialConfigured ?? null,
+  );
   useEffect(() => {
     fetch("/api/auth/config")
-      .then((r) => r.json() as Promise<{ configured: boolean }>)
+      .then(async (r) => {
+        if (!r.ok) throw new Error("AUTH_UNAVAILABLE");
+        return r.json() as Promise<{ configured: boolean; provider?: string }>;
+      })
       .then((d) => {
         setConfigured(d.configured);
+        setLocal(d.provider === "local");
         if (!d.configured) setError("AUTH_NOT_CONFIGURED");
       })
       .catch(() => {
@@ -92,7 +107,13 @@ export function EmailForm({
     }
   }
   return (
-    <form onSubmit={submit} className="stack">
+    <form
+      onSubmit={submit}
+      className="stack"
+      action={"/api/auth/" + mode}
+      method="post"
+    >
+      <input type="hidden" name="next" value={safeNext(next)} />
       <h1>
         {
           (
@@ -124,6 +145,8 @@ export function EmailForm({
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
+            name="name"
+            readOnly={local === null}
             autoComplete="name"
           />
         </label>
@@ -133,10 +156,15 @@ export function EmailForm({
         <input
           required
           type="email"
+          name="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
-          readOnly={mode === "verify" || mode === "change-password"}
+          readOnly={
+            mode === "verify" ||
+            mode === "change-password" ||
+            (mode === "register" && local === null)
+          }
         />
       </label>
       {["login", "register", "change-password"].includes(mode) && (
@@ -144,8 +172,10 @@ export function EmailForm({
           {translate("Senha")}
           <input
             required
+            readOnly={mode === "register" && local === null}
             type="password"
-            minLength={8}
+            name="password"
+            minLength={mode === "login" ? 1 : 8}
             maxLength={200}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -154,6 +184,12 @@ export function EmailForm({
             }
           />
         </label>
+      )}
+      {mode === "verify" && local && (
+        <p className="notice">
+          {translate("Consulte o código no terminal local.")}{" "}
+          <code>npm run local -- mail {email}</code>
+        </p>
       )}
       {mode === "verify" && (
         <label className="form-field">
@@ -175,7 +211,12 @@ export function EmailForm({
           </InputOTP>
         </label>
       )}
-      <button className="button primary" disabled={busy || configured !== true}>
+      <button
+        className="button primary"
+        disabled={
+          busy || configured === false || (mode !== "login" && local === null)
+        }
+      >
         {busy
           ? translate("Aguarde…")
           : (
