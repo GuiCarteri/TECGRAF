@@ -198,7 +198,8 @@ export function Admin({
                           <span className="badge">
                             {
                               {
-                                pending: translate("Pendente"),
+                                draft: translate("Rascunho"),
+                              pending: translate("Pendente"),
                                 review: translate("Revisão necessária"),
                                 validated: translate("Validado"),
                                 archived: translate("Arquivado"),

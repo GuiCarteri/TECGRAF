@@ -9,6 +9,7 @@ import { publicCatalog } from "./public-catalog";
 import { authHandler } from "./auth-handlers";
 import { query, bucket, database } from "./db";
 import { HttpError, currentUser, requireUser, sameOrigin } from "./auth";
+import { audit } from "./security";
 import {
   mayRead,
   companyMatches,
@@ -16,7 +17,6 @@ import {
   catalogTypes,
   catalogDepthLabel,
 } from "../dlis/core.js";
-import { sha256 } from "@noble/hashes/sha2.js";
 const now = () => new Date().toISOString(),
   uuid = () => crypto.randomUUID();
 const str = (x: unknown, max = 400) =>
@@ -98,7 +98,7 @@ const parseFile = <T extends FileJsonColumns>(f: T) => ({
 });
 export async function listAdminFiles() {
   type Row = Omit<PublicationFile, "types" | "metadata"> & FileJsonColumns;
-  const { results } = await query("SELECT * FROM files ORDER BY created_at DESC LIMIT 500").all<Row>();
+  const { results } = await query("SELECT * FROM files WHERE status NOT IN ('draft','deleting') ORDER BY created_at DESC LIMIT 500").all<Row>();
   return results.map(parseFile);
 }
 export async function listAdminUsers() {
@@ -126,7 +126,17 @@ async function fileById(id: string, user: UserProfile) {
     throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
   return f;
 }
+async function draftOf(id: string, ownerId: string) {
+  const f = await query(
+    "SELECT * FROM files WHERE id=? AND owner_id=? AND status='draft'",
+    id,
+    ownerId,
+  ).first<StoredFile & { metadata: string; company?: string; collection?: string }>();
+  if (!f) throw new HttpError("Rascunho não encontrado.", 404);
+  return f;
+}
 export async function handle(request: Request, path: string[]) {
+  const requestId = crypto.randomUUID().slice(0, 8);
   try {
     if (request.method !== "GET") sameOrigin(request);
     const [route, id, action] = path,
@@ -194,6 +204,76 @@ export async function handle(request: Request, path: string[]) {
           409,
         );
       return json({ ok: true });
+    }
+    if (route === "files" && id && !action && request.method === "PATCH") {
+      const user = await requireUser(["publisher", "admin"]);
+      await draftOf(id, user.id);
+      const b = await body(request);
+      const sets: string[] = [],
+        vals: string[] = [];
+      for (const k of ["well", "field", "company", "collection", "run"])
+        if (b[k] !== undefined) {
+          sets.push(k + "=?");
+          vals.push(str(b[k]));
+        }
+      if (b.location !== undefined) {
+        sets.push("location=?");
+        vals.push(
+          ["onshore", "offshore"].includes(b.location) ? b.location : "unknown",
+        );
+      }
+      if (b.visibility !== undefined) {
+        sets.push("visibility=?");
+        vals.push(
+          ["private", "unlisted"].includes(b.visibility)
+            ? b.visibility
+            : "public",
+        );
+      }
+      if (sets.length)
+        await query(
+          "UPDATE files SET " + sets.join(",") + " WHERE id=? AND status='draft'",
+          ...vals,
+          id,
+        ).run();
+      return json({ ok: true });
+    }
+    if (
+      route === "files" &&
+      id &&
+      action === "submit" &&
+      request.method === "POST"
+    ) {
+      const user = await requireUser(["publisher", "admin"]);
+      const f = await draftOf(id, user.id);
+      const b = await body(request);
+      if (b.authorized !== true || b.confirmed !== true)
+        throw new HttpError(
+          "Confirme os metadados, a empresa e a autorização.",
+        );
+      const company = str(b.company) || f.company || "";
+      const collection = str(b.collection) || f.collection || "";
+      if (!company || !collection)
+        throw new HttpError("Informe a empresa e a coleção para enviar.");
+      const m = JSON.parse(f.metadata || "{}");
+      const origins = (m.logicalFiles || [])
+        .map((lf: { origin?: { company?: string } }) => lf.origin?.company)
+        .filter(Boolean) as string[];
+      const status =
+        origins.length > 0 &&
+        origins.every((c) => companyMatches(c, company)) &&
+        !m.warnings?.length
+          ? "pending"
+          : "review";
+      await query(
+        "UPDATE files SET status=?,company=?,collection=?,authorization=1 WHERE id=? AND owner_id=? AND status='draft'",
+        status,
+        company,
+        collection,
+        id,
+        user.id,
+      ).run();
+      return json({ id, status });
     }
     if (route === "files" && id && !action && request.method === "DELETE") {
       const user = await requireUser();
@@ -314,9 +394,14 @@ export async function handle(request: Request, path: string[]) {
       if (request.method === "POST" && action === "complete") {
         const b = await body(request);
         const parsed = uploadMetadata.safeParse(b.metadata);
+        const draft = b.draft === true;
+        if (JSON.stringify(b.metadata ?? null).length > 1_500_000)
+          throw new HttpError(
+            "Metadados do arquivo excedem o limite permitido.",
+            413,
+          );
         if (
-          b.authorized !== true ||
-          b.confirmed !== true ||
+          (!draft && (b.authorized !== true || b.confirmed !== true)) ||
           !parsed.success ||
           !parsed.data.logicalFiles.some((lf) =>
             lf.frames.some((f) => f.channels.length > 0),
@@ -325,8 +410,7 @@ export async function handle(request: Request, path: string[]) {
             !parsed.data.validation.some(
               (v) => v.ok && (v.samples ?? 0) > 0,
             )) ||
-          !str(b.collection) ||
-          !str(b.company)
+          (!draft && (!str(b.collection) || !str(b.company)))
         )
           throw new HttpError(
             "Confirme os metadados, a empresa e a autorização.",
@@ -350,14 +434,16 @@ export async function handle(request: Request, path: string[]) {
         const downloaded = await bucket().get(row.object_key);
         if (!downloaded || object.size !== row.size)
           throw new HttpError("Arquivo incompleto.");
-        const digest = sha256.create();
-        const reader = downloaded.body.getReader();
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          digest.update(value);
-        }
-        const actual = Array.from(digest.digest())
+        // SHA-256 nativo (DigestStream): não consome CPU de JavaScript do Worker.
+        const digestStream = new (
+          crypto as unknown as {
+            DigestStream: new (algorithm: string) => WritableStream<Uint8Array> & {
+              digest: Promise<ArrayBuffer>;
+            };
+          }
+        ).DigestStream("SHA-256");
+        await downloaded.body.pipeTo(digestStream);
+        const actual = Array.from(new Uint8Array(await digestStream.digest))
           .map((v) => v.toString(16).padStart(2, "0"))
           .join("");
         if (actual !== row.hash) {
@@ -371,7 +457,11 @@ export async function handle(request: Request, path: string[]) {
         const match =
           origins.length > 0 &&
           origins.every((c) => companyMatches(c, b.company));
-        const status = match && !m.warnings?.length ? "pending" : "review";
+        const status = draft
+          ? "draft"
+          : match && !m.warnings?.length
+            ? "pending"
+            : "review";
         const types = catalogTypes(m.logicalFiles);
         try {
           const [inserted] = await database().batch([
@@ -401,7 +491,7 @@ export async function handle(request: Request, path: string[]) {
               ["private", "unlisted"].includes(b.visibility)
                 ? b.visibility
                 : "public",
-              1,
+              draft ? 0 : 1,
               now(),
               id,
             ),
@@ -605,7 +695,20 @@ export async function handle(request: Request, path: string[]) {
         const b = await body(request);
         if (!["user", "publisher", "admin"].includes(b.role) || b.id === u.id)
           throw new HttpError("Papel inválido ou alteração da própria conta.");
+        const target = await query(
+          "SELECT role FROM users WHERE id=?",
+          b.id,
+        ).first<{ role: string }>();
+        if (!target) throw new HttpError("Usuário não encontrado.", 404);
+        if (target.role === "admin" && b.role !== "admin") {
+          const admins = await query(
+            "SELECT COUNT(*) AS n FROM users WHERE role='admin'",
+          ).first<{ n: number }>();
+          if ((admins?.n ?? 0) <= 1)
+            throw new HttpError("Não é possível rebaixar o último administrador.");
+        }
         await query("UPDATE users SET role=? WHERE id=?", b.role, b.id).run();
+        await audit(u.id, "user.role", b.id, { from: target.role, to: b.role }, requestId);
         return json({ ok: true });
       }
       if (id === "files") {
@@ -623,7 +726,7 @@ export async function handle(request: Request, path: string[]) {
             "Abra o arquivo, revise os dados e registre uma justificativa.",
           );
         await query(
-          "UPDATE files SET status=?,collection=COALESCE(?,collection),review_note=?,reviewer_id=?,published_at=? WHERE id=? AND status!='deleting'",
+          "UPDATE files SET status=?,collection=COALESCE(?,collection),review_note=?,reviewer_id=?,published_at=? WHERE id=? AND status NOT IN ('deleting','draft')",
           b.status,
           str(b.collection) || null,
           str(b.note, 2000),
@@ -631,19 +734,27 @@ export async function handle(request: Request, path: string[]) {
           b.status === "validated" ? now() : null,
           b.id,
         ).run();
+        await audit(u.id, "file.review", b.id, { status: b.status }, requestId);
         return json({ ok: true });
       }
     }
     throw new HttpError("Recurso não encontrado.", 404);
   } catch (e) {
     if (!(e instanceof HttpError))
-      console.error("[STRATA API] unexpected server error");
+      console.error(
+        "[STRATA API] erro inesperado",
+        requestId,
+        request.method,
+        path.slice(0, 2).join("/"),
+        e instanceof Error ? e.name : typeof e,
+      );
     return json(
       {
         error:
           e instanceof HttpError
             ? e.message
             : "Serviço temporariamente indisponível. Seus dados não foram descartados.",
+        requestId,
       },
       e instanceof HttpError ? e.status : 503,
     );
