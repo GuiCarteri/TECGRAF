@@ -94,6 +94,11 @@ export function I18nProvider({
     [locale, theme, syncAccount, persist],
   );
   useEffect(() => {
+    // Sinal para o aviso de página sem scripts (ver app/layout.tsx).
+    document.documentElement.dataset.hydrated = "1";
+    document.querySelector(".hydration-alert")?.remove();
+  }, []);
+  useEffect(() => {
     document.documentElement.lang = locale;
     document.title = libraryTitle(locale);
     document

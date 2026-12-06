@@ -66,7 +66,7 @@ export async function testLanding(page, base, directory) {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
-  await page.locator(".hero-copy a").click();
+  await page.locator(".hero-copy a[href=\"#catalog\"]").click();
   assert.equal(new URL(page.url()).hash, "#catalog");
   console.log(
     "PASS landing, drag, keyboard, zoom, catalog, mobile, PT/EN/ES and both themes.",
