@@ -1,6 +1,9 @@
-# Server-only environment; copy to .dev.vars for local Workers development.
-SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+# Contas de desenvolvimento, catálogo, D1 e R2 locais funcionam com os valores vazios.
+# Para usar contas Supabase, use a URL HTTPS e a chave pública do seu projeto Supabase.
+SUPABASE_URL=
 SUPABASE_ANON_KEY=
-# Optional one-time administrator bootstrap: confirmed Supabase UUIDs, never email addresses.
-# Remove after assigning the initial administrator in D1.
+# Opcional. UUIDs confirmados para cadastrar os primeiros administradores.
 ADMIN_USER_IDS=
+# Optional: extra trusted origins (comma-separated), e.g. https://my-codespace-5173.app.github.dev
+# Needed only when the site is served behind a proxy whose public origin differs from the Worker URL.
+ALLOWED_ORIGINS=

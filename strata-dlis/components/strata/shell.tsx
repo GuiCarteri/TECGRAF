@@ -11,61 +11,122 @@ import {
   ArrowUpRight,
   Menu,
 } from "lucide-react";
+import Link from "next/link";
+import type { UserProfile } from "@/lib/api-types";
 import { api } from "@/lib/api";
+import { CommandPalette } from "./command-palette";
 import { LanguageSelector } from "./language-selector";
 import { Toaster } from "@/components/ui/sonner";
+// A navegação de documento permite o aviso nativo quando há marcações sem salvar.
+export function LibraryLink({
+  children,
+  className,
+  preserveUnsaved = false,
+}: {
+  children: React.ReactNode;
+  className: string;
+  preserveUnsaved?: boolean;
+}) {
+  const destination=className==="brand"?"/":"/#catalog";
+  return (
+    <Link
+      aria-current={className === "active" ? "page" : undefined}
+      href={destination}
+      prefetch={false}
+      className={className}
+      onNavigate={
+        preserveUnsaved
+          ? (event) => {
+              event.preventDefault();
+              window.location.assign(new URL(destination, window.location.origin));
+            }
+          : undefined
+      }
+    >
+      {children}
+    </Link>
+  );
+}
+
 export function Shell({
   children,
   active,
+  initialUser,
 }: {
   children: React.ReactNode;
   active: string;
+  initialUser?: UserProfile;
 }) {
   const { translate } = useI18n();
-  const [user, setUser] = useState<any>(null);
+  const [fetchedUser, setUser] = useState<UserProfile | null>(initialUser ?? null);
+  const user = initialUser ?? fetchedUser;
   const [menu, setMenu] = useState(false);
   useEffect(() => {
-    api("me")
+    if (initialUser) return;
+    api<{ user: UserProfile | null }>("me")
       .then((d) => setUser(d.user))
       .catch(() => {});
-  }, []);
+  }, [initialUser]);
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        {translate("Pular para o conteúdo")}
+      </a>
       <header className="topbar">
-        <a href="/" className="brand">
+        <LibraryLink className="brand" preserveUnsaved={active === "viewer"}>
           <Layers3 size={28} />
           <span>
             STRATA<span className="brand-divider">/</span>
             <small>{translate("DLIS WORKSPACE")}</small>
           </span>
-        </a>
+        </LibraryLink>
         <nav
+          id="primary-navigation"
           aria-label={translate("Navegação principal")}
           className={menu ? "topnav open" : "topnav"}
         >
-          <a className={active === "library" ? "active" : ""} href="/">
+          <LibraryLink
+            className={active === "library" ? "active" : ""}
+            preserveUnsaved={active === "viewer"}
+          >
             <LibraryBig size={17} />
             {translate("Biblioteca")}
-          </a>
-          <a className={active === "viewer" ? "active" : ""} href="/viewer">
+          </LibraryLink>
+          <a
+            aria-current={active === "viewer" ? "page" : undefined}
+            className={active === "viewer" ? "active" : ""}
+            href="/viewer"
+          >
             <ScanLine size={17} />
             {translate("Visualizador")}
           </a>
-          <a className={active === "publish" ? "active" : ""} href="/publish">
+          <a
+            aria-current={active === "publish" ? "page" : undefined}
+            className={active === "publish" ? "active" : ""}
+            href="/publish"
+          >
             <Upload size={17} />
             {translate("Publicar DLIS")}
           </a>
           {user?.role === "admin" && (
-            <a href="/admin">
+            <a
+              href="/admin"
+              aria-current={active === "admin" ? "page" : undefined}
+            >
               <ShieldCheck size={17} />
               {translate("Administração")}
             </a>
           )}
         </nav>
         <div className="account-nav">
+          <CommandPalette admin={user?.role === "admin"} signedIn={!!user} />
           <LanguageSelector />
           {user ? (
-            <a className="user-link" href="/account">
+            <a
+              className="user-link"
+              href="/account"
+              aria-label={translate("Minha conta")}
+            >
               <UserRound size={18} />
               <span>{translate("Minha conta")}</span>
             </a>
@@ -82,13 +143,16 @@ export function Shell({
             className="menu-toggle"
             aria-label={translate("Abrir navegação")}
             aria-expanded={menu}
+            aria-controls="primary-navigation"
             onClick={() => setMenu(!menu)}
           >
             <Menu />
           </button>
         </div>
       </header>
-      <main>{children}</main>
+      <main id="main-content" tabIndex={-1}>
+        {children}
+      </main>
       <footer className="footer">
         <span>
           STRATA{" "}
@@ -99,7 +163,7 @@ export function Shell({
           <a href="/help">{translate("Guia técnico")}</a>
         </span>
       </footer>
-      <Toaster richColors position="bottom-right" />
+      <Toaster position="bottom-right" />
     </div>
   );
 }

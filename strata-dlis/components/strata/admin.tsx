@@ -1,6 +1,8 @@
 "use client";
+import { adminFileSummary, type AdminFile } from "@/lib/admin-file";
+import { useHydrated } from "./use-hydrated";
 import { useI18n } from "@/lib/i18n/provider";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { ShieldCheck, ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -20,41 +22,83 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
-import { api, post } from "@/lib/api";
+import type { PublicationFile, UserProfile } from "@/lib/api-types";
+import { DlisClient } from "@/lib/dlis/client";
+import { api, post, authenticatedFetch } from "@/lib/api";
 import { Pick } from "./controls";
 import { DeletePublication } from "./delete-publication";
-export function Admin() {
+export function Admin({
+  initialFiles,
+  initialUsers,
+}: {
+  initialFiles: AdminFile[] | null;
+  initialUsers: UserProfile[] | null;
+}) {
+  const hydrated = useHydrated();
   const { translate, message } = useI18n();
-  const [files, setFiles] = useState<any[]>([]),
-    [users, setUsers] = useState<any[]>([]),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(true),
-    [review, setReview] = useState<any>(null),
+  const [files, setFiles] = useState(initialFiles),
+    [users, setUsers] = useState(initialUsers),
+    [review, setReview] = useState<AdminFile | null>(null),
     [note, setNote] = useState(""),
     [collection, setCollection] = useState(""),
     [checked, setChecked] = useState(false),
+    [indexProgress, setIndexProgress] = useState(""),
     [saving, setSaving] = useState(false);
-  const load = () =>
-    Promise.all([api("admin/files"), api("admin/users")])
-      .then(([f, u]) => {
-        setFiles(f.files);
-        setUsers(u.users);
-      })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  useEffect(() => {
-    load();
-  }, []);
   async function role(id: string, role: string) {
     try {
       await post("admin/users", { id, role });
-      await load();
+      const updated = await api<{ users: UserProfile[] }>("admin/users", {
+        signal: AbortSignal.timeout(30000),
+      });
+      setUsers(updated.users);
       toast.success(translate("Permissão atualizada."));
-    } catch (e: any) {
-      toast.error(message(e.message));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
+      toast.error(message(reason));
+    }
+  }
+  async function reindex() {
+    if (!review || saving) return;
+    setSaving(true);
+    setIndexProgress(translate("Lendo estrutura e metadados do DLIS…"));
+    const worker = new DlisClient((step, percent) =>
+      setIndexProgress(
+        message(step) + (percent === undefined ? "" : " " + percent + "%"),
+      ),
+    );
+    try {
+      const path = "files/" + review.id;
+      const response = await authenticatedFetch("/api/" + path + "/content");
+      if (!response.ok) throw Error("Arquivo indisponível.");
+      const metadata = await worker.inspect(
+        new File([await response.blob()], review.original_name),
+      );
+      await post(path + "/reindex", { metadata });
+      const companies = metadata.logicalFiles.map(
+        (lf) => lf.origin?.company ?? "",
+      );
+      setReview((current) =>
+        current?.id === review.id ? { ...current, companies } : current,
+      );
+      setFiles(
+        (previous) =>
+          previous?.map((file) =>
+            file.id === review.id ? { ...file, companies } : file,
+          ) ?? null,
+      );
+      toast.success(translate("Índice atualizado."));
+    } catch (error) {
+      toast.error(
+        message(error instanceof Error ? error.message : "UNKNOWN_ERROR"),
+      );
+    } finally {
+      worker.destroy();
+      setIndexProgress("");
+      setSaving(false);
     }
   }
   async function decide(status: string) {
+    if (!review) return;
     setSaving(true);
     try {
       await post("admin/files", {
@@ -64,15 +108,25 @@ export function Admin() {
         collection,
         reviewed: checked,
       });
-      await load();
+      const updated = await api<{ files: PublicationFile[] }>("admin/files", {
+        signal: AbortSignal.timeout(30000),
+      });
+      setFiles(updated.files.map(adminFileSummary));
       setReview(null);
       toast.success(translate("Revisão registrada."));
-    } catch (e: any) {
-      toast.error(message(e.message));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
+      toast.error(message(reason));
     } finally {
       setSaving(false);
     }
   }
+  const loadError = (
+    <p role="alert">
+      {message("UNKNOWN_ERROR")}{" "}
+      <a href="/admin">{translate("Tentar novamente")}</a>
+    </p>
+  );
   return (
     <div className="standard-page">
       <div className="page-heading">
@@ -90,25 +144,27 @@ export function Admin() {
         </div>
         <ShieldCheck size={33} color="#557f8d" />
       </div>
-      {error ? (
-        <div className="notice error">{message(error)}</div>
-      ) : loading ? (
-        <div className="notice">{translate("Carregando…")}</div>
-      ) : (
+      <fieldset
+        disabled={!hydrated}
+        aria-label={translate("Administração")}
+        className="min-w-0 border-0 p-0 m-0"
+      >
         <Tabs defaultValue="files">
           <TabsList>
             <TabsTrigger value="files">
               {translate("Arquivos ·")}
-              {files.length}
+              {files?.length ?? "—"}
             </TabsTrigger>
             <TabsTrigger value="users">
               {translate("Usuários ·")}
-              {users.length}
+              {users?.length ?? "—"}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="files">
             <div className="panel">
-              {!files.length ? (
+              {files === null ? (
+                loadError
+              ) : !files.length ? (
                 <p className="status-label">
                   {translate("Nenhuma publicação aguardando revisão.")}
                 </p>
@@ -141,15 +197,14 @@ export function Admin() {
                         <TableCell>
                           <span className="badge">
                             {
-                              (
-                                {
-                                  pending: translate("Pendente"),
-                                  review: translate("Revisão necessária"),
-                                  validated: translate("Validado"),
-                                  archived: translate("Arquivado"),
-                                  deleting: translate("Exclusão pendente"),
-                                } as any
-                              )[f.status]
+                              {
+                                draft: translate("Rascunho"),
+                              pending: translate("Pendente"),
+                                review: translate("Revisão necessária"),
+                                validated: translate("Validado"),
+                                archived: translate("Arquivado"),
+                                deleting: translate("Exclusão pendente"),
+                              }[f.status]
                             }
                           </span>
                         </TableCell>
@@ -171,8 +226,10 @@ export function Admin() {
                             id={f.id}
                             name={f.original_name}
                             onDeleted={(id) =>
-                              setFiles((current) =>
-                                current.filter((file) => file.id !== id),
+                              setFiles(
+                                (current) =>
+                                  current?.filter((file) => file.id !== id) ??
+                                  null,
                               )
                             }
                           />
@@ -186,45 +243,49 @@ export function Admin() {
           </TabsContent>
           <TabsContent value="users">
             <div className="panel">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{translate("Nome")}</TableHead>
-                    <TableHead>{translate("E-mail")}</TableHead>
-                    <TableHead>{translate("Papel")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {users.map((u) => (
-                    <TableRow key={u.id}>
-                      <TableCell>{u.name}</TableCell>
-                      <TableCell>{u.email}</TableCell>
-                      <TableCell>
-                        <Pick
-                          label={translate("Permissão de ") + u.name}
-                          value={u.role}
-                          onChange={(v) => role(u.id, v)}
-                          options={[
-                            { value: "user", label: translate("Usuário") },
-                            {
-                              value: "publisher",
-                              label: translate("Publicador"),
-                            },
-                            {
-                              value: "admin",
-                              label: translate("Administrador"),
-                            },
-                          ]}
-                        />
-                      </TableCell>
+              {users === null ? (
+                loadError
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{translate("Nome")}</TableHead>
+                      <TableHead>{translate("E-mail")}</TableHead>
+                      <TableHead>{translate("Papel")}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {users.map((u) => (
+                      <TableRow key={u.id}>
+                        <TableCell>{u.name}</TableCell>
+                        <TableCell>{u.email}</TableCell>
+                        <TableCell>
+                          <Pick
+                            label={translate("Permissão de ") + u.name}
+                            value={u.role}
+                            onChange={(v) => role(u.id, v)}
+                            options={[
+                              { value: "user", label: translate("Usuário") },
+                              {
+                                value: "publisher",
+                                label: translate("Publicador"),
+                              },
+                              {
+                                value: "admin",
+                                label: translate("Administrador"),
+                              },
+                            ]}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
             </div>
           </TabsContent>
         </Tabs>
-      )}
+      </fieldset>
       <Dialog
         open={!!review}
         onOpenChange={(o) => {
@@ -246,11 +307,8 @@ export function Admin() {
                 <div>
                   <dt>{translate("Empresas nos metadados")}</dt>
                   <dd>
-                    {(review.metadata?.logicalFiles || [])
-                      .map(
-                        (lf: any) =>
-                          lf.origin?.company || translate("Não informada"),
-                      )
+                    {review.companies
+                      .map((company) => company || translate("Não informada"))
                       .join(" / ")}
                   </dd>
                 </div>
@@ -264,7 +322,11 @@ export function Admin() {
                 </div>
                 <div>
                   <dt>{translate("Visibilidade")}</dt>
-                  <dd>{message(review.visibility)}</dd>
+                  <dd>
+                    {review.visibility
+                      ? message(review.visibility)
+                      : translate("Não informado")}
+                  </dd>
                 </div>
                 <div>
                   <dt>{translate("SHA-256 verificado no servidor")}</dt>
@@ -280,6 +342,15 @@ export function Admin() {
                 {translate("Abrir arquivo real no visualizador")}
                 <ArrowUpRight size={16} />
               </a>
+              <button
+                type="button"
+                className="button"
+                disabled={saving}
+                onClick={reindex}
+              >
+                {translate("Reindexar DLIS")}
+              </button>
+              {indexProgress && <p role="status">{indexProgress}</p>}
               <label className="form-field">
                 {translate("Coleção / fonte")}
                 <input

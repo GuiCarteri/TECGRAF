@@ -1,0 +1,65 @@
+/* Refinamento visual (dez/2026): superfícies suaves, botões em pílula, barra translúcida e movimento
+   discreto. Usa as variáveis de tema existentes (claro/escuro) e não toca na paleta científica dos canvas. */
+:root {
+  --dur-fast: 150ms;
+  --dur-base: 250ms;
+  --dur-slow: 500ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-surface: 18px;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: color-mix(in srgb, #102d40 84%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+.button {
+  border-radius: 980px;
+  padding-inline: 18px;
+  transition:
+    background var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.panel,
+.file-card,
+.auth-wrap {
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-panel);
+  transition:
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
+}
+.file-card:hover {
+  transform: translateY(-2px);
+}
+.page-heading h1 {
+  letter-spacing: -0.03em;
+}
+.pick,
+.form-field input,
+.text-input {
+  border-radius: 12px;
+}
+.badge {
+  border-radius: 980px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .panel,
+  .file-card,
+  .auth-wrap {
+    transition: none;
+  }
+  .button:active:not(:disabled),
+  .file-card:hover {
+    transform: none;
+  }
+}

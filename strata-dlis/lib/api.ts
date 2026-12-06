@@ -1,7 +1,7 @@
 let refreshing: Promise<boolean> | null = null;
 async function refresh() {
   if (!refreshing)
-    refreshing = fetch("/api/auth/refresh", { method: "POST" })
+    refreshing = fetch("/api/auth/refresh", { method: "POST", signal: AbortSignal.timeout(15000) })
       .then((r) => r.ok)
       .catch(() => false)
       .finally(() => {
@@ -27,7 +27,10 @@ export async function authenticatedFetch(
   }
   return response;
 }
-export async function api(path: string, init?: RequestInit) {
+export async function api<T = Record<string, unknown>>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
   const r = await authenticatedFetch("/api/" + path, {
     ...init,
     headers: {
@@ -37,15 +40,35 @@ export async function api(path: string, init?: RequestInit) {
       ...init?.headers,
     },
   });
-  const data = (await r.json().catch(() => ({}))) as Record<string, any>;
+  const data: unknown = await r.json().catch(() => null);
   if (!r.ok)
     throw new Error(
-      typeof data.error === "string" ? data.error : "UNKNOWN_ERROR",
+      data &&
+        typeof data === "object" &&
+        "error" in data &&
+        typeof data.error === "string"
+        ? data.error
+        : "UNKNOWN_ERROR",
     );
-  return data;
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new Error("Dados inválidos.");
+  if (
+    typeof window !== "undefined" &&
+    window.BroadcastChannel &&
+    (((path === "admin/files" || path.endsWith("/reindex")) &&
+      init?.method === "POST") ||
+      (path.startsWith("files/") && init?.method === "DELETE"))
+  ) {
+    const channel = new BroadcastChannel("strata-catalog");
+    channel.postMessage("refresh");
+    channel.close();
+  }
+  return data as T;
 }
-export const post = (path: string, data: unknown) =>
-  api(path, { method: "POST", body: JSON.stringify(data) });
+export const post = <T = Record<string, unknown>>(
+  path: string,
+  data: unknown,
+) => api<T>(path, { method: "POST", body: JSON.stringify(data) });
 export const formatBytes = (n: number, locale = "pt-BR") =>
   new Intl.NumberFormat(locale, {
     minimumFractionDigits: 1,

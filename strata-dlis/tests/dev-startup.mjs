@@ -1,10 +1,11 @@
+import { stripVTControlCharacters } from "node:util";
 import { spawn } from "node:child_process";
 import http from "node:http";
 import assert from "node:assert/strict";
-const host = "strata-test-5173.app.github.dev";
+const host = "strata-test-5174.app.github.dev";
 const server = spawn(
   process.execPath,
-  ["scripts/dev.mjs", "--host", "127.0.0.1"],
+  ["scripts/dev.mjs", "--host", "127.0.0.1", "--port", "5174"],
   {
     env: {
       ...process.env,
@@ -24,7 +25,7 @@ function request(path, headers = {}, method = "GET", body) {
     const req = http.request(
       {
         hostname: "127.0.0.1",
-        port: 5173,
+        port: 5174,
         path,
         method,
         headers: { Host: host, "X-Forwarded-Proto": "https", ...headers },
@@ -49,7 +50,7 @@ try {
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(logs.slice(-3000))), 60000);
     const inspect = () => {
-      if (logs.includes("Local:")) {
+      if (stripVTControlCharacters(logs).includes("Local:")) {
         clearTimeout(timer);
         resolve();
       }
@@ -65,6 +66,40 @@ try {
   assert.ok(
     Array.isArray(JSON.parse(catalog.text).files),
     "manual start initializes the same D1 database used by Vite",
+  );
+  for (const path of [
+    "/",
+    "/help",
+    "/login",
+    "/favicon.svg",
+    "/api/me",
+    "/api/auth/config",
+  ]) {
+    assert.equal((await request(path)).status, 200, path);
+  }
+  assert.deepEqual(JSON.parse((await request("/api/me")).text), { user: null });
+  // Arquivos locais são lidos só no navegador: o visualizador abre sem login.
+  assert.equal((await request("/viewer")).status, 200, "/viewer");
+  const remote = await request("/viewer?file=abc");
+  assert.equal(remote.status, 307, "/viewer?file=abc");
+  assert.equal(
+    new URL(remote.headers.location, "https://" + host).searchParams.get("next"),
+    "/viewer?file=abc",
+  );
+  for (const path of ["/publish", "/account", "/admin"]) {
+    const response = await request(path);
+    assert.equal(response.status, 307, path);
+    const login = new URL(response.headers.location, "https://" + host);
+    assert.equal(login.pathname, "/login");
+    assert.equal(login.searchParams.get("next"), path);
+  }
+  const register = await request("/register");
+  assert.equal(register.status, 307);
+  assert.match(register.headers.location, /mode=register/);
+  assert.equal((await request("/missing-strata-page")).status, 404);
+  assert.equal((await request("/api/missing-strata-route")).status, 404);
+  console.log(
+    "PASS: public pages, API and favicon 200; guest redirects 307; unknown page and API 404",
   );
   const locale = await request("/api/locale?lang=en", {
     Referer: `https://${host}/login?next=%2Faccount`,
@@ -100,7 +135,7 @@ try {
   assert.equal(external.status, 403);
   const duplicate = spawn(
     process.execPath,
-    ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1"],
+    ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5174"],
     {
       env: { ...process.env, CLOUDFLARE_CF_FETCH_ENABLED: "false" },
       stdio: ["ignore", "pipe", "pipe"],
@@ -120,9 +155,9 @@ try {
     });
   });
   assert.notEqual(code, 0);
-  assert.match(duplicateLogs, /5173.*already in use/i);
+  assert.match(duplicateLogs, /5174.*already in use/i);
   console.log(
-    "PASS: manual startup, local D1, one fixed port, Codespaces HTTPS forwarding, native language form and CSRF",
+    "PASS: manual startup, local D1, explicit port, Codespaces HTTPS forwarding, native language form and CSRF",
   );
 } finally {
   server.kill("SIGTERM");

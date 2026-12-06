@@ -1,51 +1,154 @@
 import DlisWorker from "../../workers/dlis.worker.ts?worker";
+import type { DecodedFrame, DlisMetadata, InspectedDlis } from "./types";
+
+type WorkerReply = DlisMetadata | DecodedFrame;
+
+const START_TIMEOUT_MS = 15_000;
+const START_ERROR =
+  "Não foi possível iniciar o leitor de DLIS neste navegador. Recarregue a página ou tente outro navegador.";
+const TIMEOUT_ERROR =
+  "A leitura demorou demais e foi interrompida. Tente novamente ou use um arquivo menor.";
+/** Tempo máximo sem nenhum sinal do worker (progresso conta como sinal): proporcional ao arquivo. */
+const idleLimit = (size = 0) => Math.max(60_000, (size / 10_000_000) * 4_000 + 30_000);
+
 export class DlisClient {
-  worker: Worker;
-  seq = 0;
-  pending = new Map<
+  private worker: Worker;
+  private seq = 0;
+  private stoppedReason = "";
+  private ready: Promise<void>;
+  private readyReject!: (error: Error) => void;
+  private timers = new Map<number, ReturnType<typeof setTimeout>>();
+  private idle = new Map<number, number>();
+  private pending = new Map<
     number,
-    { resolve: (d: any) => void; reject: (e: Error) => void }
+    { resolve: (value: WorkerReply) => void; reject: (error: Error) => void }
   >();
-  constructor(onProgress?: (phase: string) => void) {
-    this.worker = new DlisWorker();
+
+  constructor(onProgress?: (phase: string, percent?: number) => void) {
+    try {
+      this.worker = new DlisWorker();
+    } catch (cause) {
+      throw new Error(START_ERROR, { cause });
+    }
+    let readyResolve!: () => void;
+    this.ready = new Promise<void>((resolve, reject) => {
+      readyResolve = resolve;
+      this.readyReject = reject;
+    });
+    const startTimer = setTimeout(() => this.stop(TIMEOUT_ERROR), START_TIMEOUT_MS);
+    this.ready.then(
+      () => clearTimeout(startTimer),
+      () => clearTimeout(startTimer),
+    );
     this.worker.onmessage = ({ data }) => {
-      if (data.progress) {
-        onProgress?.(data.progress);
+      if (data.ready) {
+        readyResolve();
         return;
       }
-      const p = this.pending.get(data.id);
-      if (!p) return;
+      if (data.progress) {
+        this.arm(data.id);
+        onProgress?.(data.progress, data.percent);
+        return;
+      }
+      const request = this.pending.get(data.id);
+      if (!request) return;
+      clearTimeout(this.timers.get(data.id));
+      this.timers.delete(data.id);
+      this.idle.delete(data.id);
       this.pending.delete(data.id);
-      data.error ? p.reject(new Error(data.error)) : p.resolve(data.result);
+      if (data.error) request.reject(new Error(data.error));
+      else request.resolve(data.result);
     };
-    this.worker.onerror = () => {
-      for (const p of this.pending.values())
-        p.reject(
-          new Error(
-            "A leitura foi interrompida. Tente um arquivo menor ou outro navegador.",
-          ),
-        );
-      this.pending.clear();
+    this.worker.onerror = (event) => {
+      event.preventDefault();
+      console.error("[STRATA] erro no worker DLIS", {
+        message: event.message,
+        filename: event.filename,
+        lineno: event.lineno,
+      });
+      this.stop(
+        this.pending.size
+          ? "A leitura foi interrompida. Tente um arquivo menor ou outro navegador."
+          : START_ERROR,
+      );
     };
+    this.worker.onmessageerror = () =>
+      this.stop(
+        "A leitura foi interrompida. Tente um arquivo menor ou outro navegador.",
+      );
   }
-  request(type: string, data: any = {}, transfer: Transferable[] = []) {
-    return new Promise<any>((resolve, reject) => {
-      const id = ++this.seq;
-      this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ id, type, ...data }, transfer);
-    });
+
+  /** (Re)inicia o limite de inatividade da requisição. */
+  private arm(id: number) {
+    const limit = this.idle.get(id);
+    if (limit === undefined) return;
+    clearTimeout(this.timers.get(id));
+    this.timers.set(
+      id,
+      setTimeout(() => this.stop(TIMEOUT_ERROR), limit),
+    );
   }
-  async parse(file: File) {
-    const buffer = await file.arrayBuffer();
-    return this.request("parse", { buffer }, [buffer]);
+
+  private stop(message: string) {
+    if (this.stoppedReason) return;
+    this.stoppedReason = message;
+    this.readyReject(new Error(message));
+    this.worker.terminate();
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+    this.idle.clear();
+    for (const request of this.pending.values())
+      request.reject(new Error(message));
+    this.pending.clear();
   }
+
+  private request(
+    type: "inspect",
+    data: { file: File },
+  ): Promise<InspectedDlis>;
+  private request(type: "parse", data: { file: File }): Promise<DlisMetadata>;
+  private request(
+    type: "decode",
+    data: { logicalFileIndex: number; frameKey: string; channels?: string[] },
+  ): Promise<DecodedFrame>;
+  private request(type: string, data: object): Promise<WorkerReply> {
+    if (this.stoppedReason)
+      return Promise.reject(new Error(this.stoppedReason));
+    return this.ready.then(
+      () =>
+        new Promise<WorkerReply>((resolve, reject) => {
+          if (this.stoppedReason) return reject(new Error(this.stoppedReason));
+          const id = ++this.seq;
+          this.pending.set(id, { resolve, reject });
+          const file = (data as { file?: File }).file;
+          this.idle.set(id, idleLimit(file?.size));
+          this.arm(id);
+          try {
+            this.worker.postMessage({ id, type, ...data });
+          } catch (error) {
+            clearTimeout(this.timers.get(id));
+            this.timers.delete(id);
+            this.idle.delete(id);
+            this.pending.delete(id);
+            reject(error);
+          }
+        }),
+    );
+  }
+
+  inspect(file: File) {
+    return this.request("inspect", { file });
+  }
+
+  parse(file: File) {
+    return this.request("parse", { file });
+  }
+
   decode(logicalFileIndex: number, frameKey: string, channels?: string[]) {
     return this.request("decode", { logicalFileIndex, frameKey, channels });
   }
+
   destroy() {
-    this.worker.terminate();
-    for (const p of this.pending.values())
-      p.reject(new Error("Arquivo fechado."));
-    this.pending.clear();
+    this.stop("Arquivo fechado.");
   }
 }

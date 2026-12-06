@@ -1,0 +1,212 @@
+.strata-landing {
+  margin-inline: calc(50% - 50vw);
+  color: inherit;
+  overflow: clip;
+}
+.strata-hero {
+  min-height: calc(100svh - 72px);
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: clamp(2rem, 6vw, 7rem);
+  padding: clamp(2rem, 7vw, 8rem);
+  background:
+    radial-gradient(ellipse at 85% 80%, #205b5d, transparent 65%), #0c242e;
+  color: #f2fafa;
+}
+.hero-copy > span,
+.log-names {
+  font:
+    600 0.8rem/1.4 ui-monospace,
+    monospace;
+  letter-spacing: 0.12em;
+}
+.hero-copy h1 {
+  font-size: clamp(3.8rem, 7.7vw, 8rem);
+  letter-spacing: -0.075em;
+  line-height: 0.94;
+  margin: 1.6rem 0;
+  max-width: 9ch;
+  color: inherit;
+}
+.hero-copy p,
+.well-chapters p {
+  font-size: clamp(1.04rem, 1.8vw, 1.45rem);
+  line-height: 1.55;
+  max-width: 35ch;
+}
+.hero-copy a {
+  margin-top: 1.4rem;
+}
+.strata-instrument {
+  background: #0d202b;
+  color: #effafa;
+  padding: clamp(1rem, 2.5vw, 2.5rem);
+  border: 1px solid #41606b;
+  border-radius: 1.2rem;
+  box-shadow: 0 28px 70px #00101755;
+}
+.log-head,
+.log-controls,
+.log-names {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+.log-head {
+  font-size: 0.95rem;
+}
+.log-names {
+  margin: 1.6rem 0 0.7rem 10%;
+  letter-spacing: 0;
+}
+.log-names small {
+  font-weight: 400;
+}
+.strata-instrument svg {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.log-controls {
+  justify-content: start;
+  margin-top: 0.8rem;
+}
+.log-controls button {
+  background: #203946;
+  color: #fff;
+  border: 1px solid #54717e;
+  border-radius: 0.5rem;
+  min-width: 40px;
+  min-height: 40px;
+}
+.log-controls input {
+  width: 100%;
+  accent-color: #72dbcd;
+}
+.well-story {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  background: #102b33;
+  color: #f4f9f7;
+}
+.well-cut {
+  height: 100svh;
+  position: sticky;
+  top: 0;
+  background: repeating-linear-gradient(
+    167deg,
+    #365651 0 7%,
+    #52716a 7.2% 13%,
+    #284c4b 13.2% 22%,
+    #688077 22.2% 26%
+  );
+  overflow: hidden;
+}
+.well-shaft,
+.well-probe {
+  position: absolute;
+  left: 50%;
+  width: 13px;
+  background: #10232c;
+  height: 100%;
+  border-inline: 2px solid #babeb0;
+}
+.well-probe {
+  height: 76px;
+  width: 23px;
+  margin-left: -5px;
+  background: #d9f8da;
+  border: 4px solid #39505a;
+  border-radius: 12px;
+  top: calc(8% + var(--descent, 0) * 78%);
+  box-shadow: 0 0 30px #c1eeca;
+}
+.well-chapters section {
+  min-height: 58svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(1.5rem, 5vw, 6rem);
+}
+.well-chapters h2 {
+  font-size: clamp(1.6rem, 4vw, 4.5rem);
+  letter-spacing: -0.05em;
+  line-height: 1.05;
+}
+.well-chapters h2 a {
+  color: inherit;
+}
+.well-chapters p {
+  color: #ccdcda;
+}
+.well-counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3rem clamp(1rem, 7vw, 8rem);
+  gap: 1rem;
+}
+.well-counts b,
+.well-counts span {
+  display: block;
+}
+.well-counts b {
+  font-size: clamp(1.9rem, 4.5vw, 5rem);
+  letter-spacing: -0.06em;
+}
+#catalog {
+  scroll-margin-top: 80px;
+}
+.draft-editor article {
+  padding-block: 1rem;
+  border-top: 1px solid currentColor;
+}
+.draft-editor textarea {
+  min-height: 6rem;
+}
+@media (max-width: 760px) {
+  .strata-hero {
+    grid-template-columns: 1fr;
+    padding: 2rem 1rem;
+  }
+  .hero-copy h1 {
+    max-width: 12ch;
+  }
+  .well-story {
+    grid-template-columns: 30% 70%;
+  }
+  .well-counts {
+    font-size: 0.85rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .well-probe {
+    top: 45%;
+  }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .well-chapters section {
+      animation: chapter-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 80%;
+    }
+    @keyframes chapter-reveal {
+      from {
+        opacity: 0.58;
+        transform: translateY(18px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+  }
+}
+@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}}
+
+.strata-instrument svg { user-select:none; }

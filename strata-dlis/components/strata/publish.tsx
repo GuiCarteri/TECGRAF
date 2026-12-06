@@ -19,30 +19,46 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
-import { api, post, formatBytes, authenticatedFetch } from "@/lib/api";
+import type { PublicationFile, UserProfile } from "@/lib/api-types";
+import type { InspectedDlis, OriginMetadata } from "@/lib/dlis/types";
+import { api, post, formatBytes } from "@/lib/api";
 import { DlisClient } from "@/lib/dlis/client";
 import {
   companyMatches,
+  catalogDepthLabel,
   isDlisName,
   mayPublish,
-  detectChannel,
-  metersFactor,
-  numericRange,
 } from "@/lib/dlis/core.js";
+import { useHydrated } from "./use-hydrated";
+import { Thumbnail } from "./thumbnail";
 import { Pick } from "./controls";
-export function Publication() {
-  const { translate, message, locale } = useI18n();
-  const [user, setUser] = useState<any>(null),
-    [accountLoaded, setAccountLoaded] = useState(false),
-    [file, setFile] = useState<File | null>(null),
-    [meta, setMeta] = useState<any>(null),
+export function Publication({
+  initialUser: user,
+  draftId,
+}: {
+  initialUser: UserProfile;
+  draftId?: string;
+}) {
+  const hydrated = useHydrated();
+  const { translate, message, locale, number } = useI18n();
+  const [file, setFile] = useState<File | null>(null),
+    [meta, setMeta] = useState<InspectedDlis | null>(null),
+    [queue, setQueue] = useState<File[]>([]),
+    [reports, setReports] = useState<{ name: string; reason: string }[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(""),
     [progress, setProgress] = useState(0),
     [stage, setStage] = useState(1),
     [confirmed, setConfirmed] = useState(false),
     [authorized, setAuthorized] = useState(false),
-    [result, setResult] = useState<any>(null),
+    [result, setResult] = useState<{ id: string; status: string } | null>(null),
+    [existingDraft, setExistingDraft] = useState<{
+      id: string;
+      original_name: string;
+      size: number;
+      hash: string;
+    } | null>(null),
+    [copied, setCopied] = useState(false),
     [form, setForm] = useState({
       well: "",
       field: "",
@@ -54,24 +70,67 @@ export function Publication() {
       depthLabel: "",
     });
   const parser = useRef<DlisClient | null>(null),
-    input = useRef<HTMLInputElement>(null),
-    stop = useRef(false);
+    stop = useRef(false),
+    staged = useRef<{
+      id: string;
+      parts: { etag: string; partNumber: number }[];
+    } | null>(null);
   useEffect(() => {
-    api("me")
-      .then((d) => setUser(d.user))
-      .catch((e) => setError(e.message))
-      .finally(() => setAccountLoaded(true));
+    stop.current = false;
     return () => {
       stop.current = true;
       parser.current?.destroy();
     };
   }, []);
+  // Continuar um rascunho salvo anteriormente (/publish?draft=<id>).
+  useEffect(() => {
+    if (!draftId) return;
+    let cancelled = false;
+    api<{ file: PublicationFile }>("files/" + encodeURIComponent(draftId))
+      .then(({ file: f }) => {
+        if (cancelled) return;
+        if (f.status !== "draft" || !f.metadata) {
+          setError("Rascunho não encontrado.");
+          return;
+        }
+        setExistingDraft({
+          id: f.id,
+          original_name: f.original_name,
+          size: f.size,
+          hash: f.hash,
+        });
+        setMeta(f.metadata as InspectedDlis);
+        setForm({
+          well: f.well || "",
+          field: f.field || "",
+          company: f.company || "",
+          collection: f.collection || "",
+          run: f.run || "",
+          location: f.location || "unknown",
+          visibility: f.visibility || "public",
+          depthLabel: f.depth_label || "",
+        });
+        setStage(2);
+      })
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "UNKNOWN_ERROR"));
+    return () => {
+      cancelled = true;
+    };
+  }, [draftId]);
   const update = (k: string, v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
     setConfirmed(false);
   };
   async function read(f?: File) {
     if (!f) return;
+    if (staged.current) {
+      void api("uploads/" + staged.current.id, { method: "DELETE" }).catch(
+        () => {},
+      );
+      staged.current = null;
+    }
+    setFile(f);
+    setProgress(0);
     setError("");
     setResult(null);
     setStage(1);
@@ -79,134 +138,174 @@ export function Publication() {
     setConfirmed(false);
     setAuthorized(false);
     if (!isDlisName(f.name)) {
-      setError("Selecione um arquivo .DLIS.");
+      fileError(f, "Selecione um arquivo .DLIS.");
       return;
     }
     if (f.size > 512 * 1024 * 1024) {
-      setError("O limite de envio é 512 MB por arquivo.");
+      fileError(f, "O limite de envio é 512 MB por arquivo.");
       return;
     }
-    setFile(f);
     setBusy("Lendo metadados e validando os frames…");
     parser.current?.destroy();
-    parser.current = new DlisClient();
     try {
-      const m = await parser.current.parse(f),
-        ranges: number[][] = [];
-      m.validation = [];
-      for (const lf of m.logicalFiles) {
-        for (const frame of lf.frames) {
-          try {
-            const r = await parser.current.decode(lf.index, frame.key);
-            const ds = frame.channels.filter(
-              (c: any) => detectChannel(c, r.strides[c.name]) === "DEPTH",
-            );
-            let range = null;
-            if (ds.length === 1) {
-              const raw = numericRange(r.data[ds[0].name]);
-              const factor = metersFactor(ds[0].units);
-              if (raw && factor !== null) {
-                range = raw.map((v: number) => v * factor);
-                ranges.push(range);
-              }
-            }
-            m.validation.push({
-              lf: lf.index,
-              frame: frame.key,
-              samples: r.frameCount,
-              depthRangeMeters: range,
-              ok: true,
-            });
-          } catch (e: any) {
-            m.validation.push({
-              lf: lf.index,
-              frame: frame.key,
-              ok: false,
-              error: e.message,
-            });
-            m.warnings.push(frame.name + ": " + e.message);
-          }
-        }
-      }
-      const origins = m.logicalFiles.map((l: any) => l.origin).filter(Boolean),
-        origin = origins[0] || {};
-      const unique = (k: string) => {
+      parser.current = new DlisClient((phase, percent) => {
+        setBusy(phase);
+        setProgress(percent ?? 0);
+      });
+      const m = await parser.current.inspect(f);
+      const origins = m.logicalFiles.flatMap((l) =>
+        l.origins?.length ? l.origins : l.origin ? [l.origin] : [],
+      );
+      const unique = (k: keyof OriginMetadata) => {
         const v = [
           ...new Set(
             origins
-              .map((o: any) => o[k])
-              .filter((v: any) => v !== null && v !== "" && v !== undefined),
+              .map((o) => o[k])
+              .filter((v) => v !== null && v !== "" && v !== undefined),
           ),
         ];
         return v.length === 1 ? String(v[0]) : "";
       };
-      const label = ranges.length
-        ? `${Math.min(...ranges.map((r) => r[0])).toFixed(3)}–${Math.max(...ranges.map((r) => r[1])).toFixed(3)} m`
-        : "";
       setForm({
         well: unique("wellName"),
         field: unique("fieldName"),
         company: unique("company"),
-        collection: "",
+        collection: unique("fileSetName"),
         run: unique("runNumber"),
         location: "unknown",
         visibility: "public",
-        depthLabel: label,
+        depthLabel: catalogDepthLabel(m.validation),
       });
       setMeta(m);
       setStage(2);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
+      fileError(f, reason);
     } finally {
+      parser.current?.destroy();
+      parser.current = null;
       setBusy("");
     }
   }
-  async function submit() {
-    if (!file || !meta || !confirmed || !authorized) return;
+  function fileError(f: File, reason: string) {
+    setError(reason);
+    setReports((prev) => [...prev, { name: f.name, reason }]);
+  }
+  function takeSelection(element: HTMLInputElement) {
+    selectFiles(element.files);
+    element.value = "";
+  }
+  function selectFiles(list: FileList | null) {
+    if (!list?.length || busy) return;
+    const [first, ...rest] = Array.from(list);
+    setQueue(rest);
+    setReports([]);
+    void read(first);
+  }
+  function nextFile() {
+    const [first, ...rest] = queue;
+    setQueue(rest);
+    void read(first);
+  }
+  async function send(draft: boolean) {
+    if (!meta || busy) return;
+    if (!draft && (!confirmed || !authorized)) return;
+    if (existingDraft) {
+      setBusy(draft ? "Salvando rascunho…" : "Enviando para aprovação…");
+      setError("");
+      try {
+        await api("files/" + encodeURIComponent(existingDraft.id), {
+          method: "PATCH",
+          body: JSON.stringify(form),
+        });
+        const r = draft
+          ? { id: existingDraft.id, status: "draft" }
+          : await post<{ id: string; status: string }>(
+              "files/" + encodeURIComponent(existingDraft.id) + "/submit",
+              {
+                company: form.company,
+                collection: form.collection,
+                authorized,
+                confirmed,
+              },
+            );
+        setResult(r);
+        setStage(4);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "UNKNOWN_ERROR");
+      } finally {
+        setBusy("");
+      }
+      return;
+    }
+    if (!file) return;
     setBusy("Enviando arquivo…");
     setError("");
     setProgress(0);
-    let uploadId = "";
+    let uploadId = staged.current?.id || "";
     try {
-      const d = await post("uploads", {
-        name: file.name,
-        size: file.size,
-        hash: meta.hash,
-      });
-      uploadId = d.id;
-      const parts = [];
-      const size = 8 * 1024 * 1024;
-      for (let offset = 0, n = 1; offset < file.size; offset += size, n++) {
-        if (stop.current) throw new Error(translate("Envio interrompido."));
-        const part = await api("uploads/" + uploadId + "/part?n=" + n, {
-          method: "PUT",
-          body: file.slice(offset, offset + size),
+      const parts = staged.current?.parts || [];
+      if (!staged.current) {
+        const d = await post<{ id: string }>("uploads", {
+          name: file.name,
+          size: file.size,
+          hash: meta.hash,
         });
-        parts.push(part);
-        setProgress(
-          Math.round((Math.min(offset + size, file.size) / file.size) * 95),
-        );
+        uploadId = d.id;
+        const size = 8 * 1024 * 1024;
+        for (let offset = 0, n = 1; offset < file.size; offset += size, n++) {
+          if (stop.current) throw new Error(translate("Envio interrompido."));
+          const part = await api<{ etag: string; partNumber: number }>(
+            "uploads/" + uploadId + "/part?n=" + n,
+            {
+              method: "PUT",
+              body: file.slice(offset, offset + size),
+            },
+          );
+          parts.push(part);
+          setProgress(
+            Math.round((Math.min(offset + size, file.size) / file.size) * 95),
+          );
+        }
+        staged.current = { id: uploadId, parts };
       }
       setBusy("Conferindo integridade e registrando publicação…");
-      const r = await post("uploads/" + uploadId + "/complete", {
-        ...form,
-        metadata: meta,
-        authorized,
-        confirmed,
-        parts,
-      });
+      const r = await post<{ id: string; status: string }>(
+        "uploads/" + uploadId + "/complete",
+        {
+          ...form,
+          metadata: meta,
+          authorized,
+          confirmed,
+          parts,
+          draft,
+        },
+      );
+      staged.current = null;
       setProgress(100);
       setResult(r);
+      setReports((previous) => [
+        ...previous,
+        {
+          name: file.name,
+          reason: draft ? "Rascunho salvo." : "Arquivo recebido para revisão.",
+        },
+      ]);
       setStage(4);
-    } catch (e: any) {
-      setError(e.message);
-      if (uploadId)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "UNKNOWN_ERROR";
+      const requestId = (error as { requestId?: string }).requestId;
+      fileError(
+        file,
+        requestId ? reason + " (" + translate("Código do erro:") + " " + requestId + ")" : reason,
+      );
+      if (uploadId && !staged.current)
         api("uploads/" + uploadId, { method: "DELETE" }).catch(() => {});
     } finally {
       setBusy("");
     }
   }
-  if (accountLoaded && !mayPublish(user?.role))
+  if (!mayPublish(user.role))
     return (
       <div className="standard-page">
         <div className="page-heading">
@@ -223,6 +322,29 @@ export function Publication() {
               "Sua conta pode visualizar arquivos e salvar análises. Um administrador deve atribuir o papel de publicador para habilitar envios.",
             )}
           </p>
+          <p className="status-label">
+            {translate("Seu papel atual:")} <b>{user.role}</b>
+          </p>
+          <p className="status-label" style={{ overflowWrap: "anywhere" }}>
+            {translate("Seu ID:")} <code>{user.id}</code>
+          </p>
+          <button
+            type="button"
+            className="button compact"
+            onClick={() => {
+              navigator.clipboard
+                ?.writeText(user.id)
+                .then(() => setCopied(true))
+                .catch(() => {});
+            }}
+          >
+            {copied ? translate("Copiado") : translate("Copiar ID")}
+          </button>
+          <p className="status-label">
+            {translate(
+              "Envie este ID ao administrador para receber o papel de publicador.",
+            )}
+          </p>
           <a className="button" href="/account" style={{ marginTop: 20 }}>
             {translate("Ver minha conta")}
           </a>
@@ -230,8 +352,9 @@ export function Publication() {
       </div>
     );
   const detected =
-      meta?.logicalFiles.map((lf: any) => lf.origin?.company).filter(Boolean) ||
-      [],
+      meta?.logicalFiles
+        .map((lf) => lf.origin?.company)
+        .filter((company): company is string => Boolean(company)) || [],
     matches =
       detected.length > 0 &&
       detected.every((c: string) => companyMatches(c, form.company));
@@ -273,6 +396,39 @@ export function Publication() {
           {message(error)}
         </div>
       )}
+      {reports.length > 0 && (
+        <details open className="notice">
+          <summary>{translate("Relatório por arquivo")}</summary>
+          <ul>
+            {reports.map((r, i) => (
+              <li key={i}>
+                {r.name} · {message(r.reason)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {queue.length > 0 && (
+        <div className="panel stack">
+          <details>
+            <summary>{translate("Na fila para publicação: {count}", { count: queue.length })}</summary>
+            <ul>{queue.map((queued, index) => <li key={index}>{queued.name}</li>)}</ul>
+          </details>
+          {!busy && (result || (error && !meta)) && (
+            <button className="button" onClick={nextFile}>
+              {translate("Próximo arquivo")} · {queue[0].name}
+            </button>
+          )}
+          {!busy && meta && !result && file && (
+            <button className="button" onClick={() => {
+              if (window.confirm(translate("Pular {name} sem enviar para revisão?", { name: file.name }))) {
+                setReports((previous) => [...previous, { name: file.name, reason: "Pulado sem envio." }]);
+                nextFile();
+              }
+            }}>{translate("Pular este arquivo sem enviar")}</button>
+          )}
+        </div>
+      )}
       {busy && (
         <div className="notice" role="status">
           {message(busy)}
@@ -281,19 +437,37 @@ export function Publication() {
       )}
       {result ? (
         <div className="panel stack">
-          <FileCheck2 size={40} color="#237a74" />
-          <h2>{translate("Arquivo recebido para revisão.")}</h2>
+          <FileCheck2 size={40} color="var(--primary)" />
+          <h2>
+            {result.status === "draft"
+              ? translate("Rascunho salvo.")
+              : translate("Arquivo recebido para revisão.")}
+          </h2>
           <p>
-            {translate(
-              "Ele ainda não aparece na biblioteca pública. Um administrador conferirá os metadados e a autorização.",
-            )}
+            {result.status === "draft"
+              ? translate(
+                  "O rascunho fica só com você e não entra na fila de revisão. Continue quando quiser.",
+                )
+              : translate(
+                  "Ele ainda não aparece na biblioteca pública. Um administrador conferirá os metadados e a autorização.",
+                )}
           </p>
           <div className="row">
             <span className="badge warning">
-              {result.status === "review"
-                ? translate("Revisão necessária")
-                : translate("Pendente")}
+              {result.status === "draft"
+                ? translate("Rascunho")
+                : result.status === "review"
+                  ? translate("Revisão necessária")
+                  : translate("Pendente")}
             </span>
+            {result.status === "draft" && (
+              <a
+                className="button"
+                href={"/publish?draft=" + encodeURIComponent(result.id)}
+              >
+                {translate("Continuar edição")}
+              </a>
+            )}
             <a className="button primary" href={"/viewer?file=" + result.id}>
               {translate("Abrir arquivo")}
               <ArrowRight size={16} />
@@ -301,15 +475,20 @@ export function Publication() {
             <a className="button" href="/account">
               {translate("Acompanhar na minha conta")}
             </a>
+            <a className="button" href={"/wells"}>
+              {translate("Ver na árvore")}
+            </a>
           </div>
         </div>
+      ) : stage === 1 && !hydrated ? (
+        <div className="notice" role="status">{translate("Carregando…")}</div>
       ) : stage === 1 ? (
         <label
           className="upload-zone"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            if (!busy) read(e.dataTransfer.files[0]);
+            if (!busy && !queue.length) selectFiles(e.dataTransfer.files);
           }}
         >
           <Upload size={35} />
@@ -318,11 +497,11 @@ export function Publication() {
             {translate("RP66 V1 · até 512 MB · nenhuma publicação automática")}
           </p>
           <input
-            disabled={!!busy || !accountLoaded}
-            ref={input}
+            disabled={!!busy || queue.length > 0}
             type="file"
             accept=".dlis,.DLIS"
-            onChange={(e) => read(e.target.files?.[0])}
+            multiple
+            onChange={(e) => takeSelection(e.currentTarget)}
           />
         </label>
       ) : (
@@ -335,10 +514,30 @@ export function Publication() {
                   : translate("Prévia da publicação")}
               </h2>
               <span className="file-kind">
-                {file && formatBytes(file.size, locale)}
+                {(file || existingDraft) &&
+                  formatBytes((file?.size ?? existingDraft?.size) as number, locale)}
               </span>
+              {existingDraft && (
+                <span className="badge">{translate("Rascunho")}</span>
+              )}
             </div>
-            <p className="status-label">{file?.name}</p>
+            <p className="status-label">
+              {file?.name || existingDraft?.original_name}
+            </p>
+            {meta?.thumbnail && <Thumbnail trace={meta.thumbnail} />}
+            {meta && (
+              <p>
+                {meta.logicalFiles
+                  .flatMap((l) => l.tools || [])
+                  .map((t) => t.name)
+                  .join(" · ")}{" "}
+                {meta.logicalFiles
+                  .flatMap((l) => l.origins || [])
+                  .map((o) => o.creationTime)
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
             <div className="notice">
               <b>{translate("Empresa encontrada no arquivo:")}</b>{" "}
               {[...new Set(detected)].join(" / ") || translate("Não informada")}
@@ -351,7 +550,7 @@ export function Publication() {
                 )}
               </div>
             )}
-            {meta?.warnings.length > 0 && (
+            {meta && meta.warnings.length > 0 && (
               <div className="notice warning">
                 {meta.warnings.map((w: string, i: number) => (
                   <p key={i}>{message(w)}</p>
@@ -359,19 +558,24 @@ export function Publication() {
               </div>
             )}
             <div className="form-grid">
-              {[
-                ["well", translate("Nome do poço")],
-                ["field", translate("Campo")],
-                ["company", translate("Empresa confirmada *")],
-                ["collection", translate("Coleção / fonte de dados *")],
-                ["run", "Run"],
-                ["depthLabel", translate("Profundidade disponível (extraída)")],
-              ].map(([k, label]) => (
+              {(
+                [
+                  ["well", translate("Nome do poço")],
+                  ["field", translate("Campo")],
+                  ["company", translate("Empresa confirmada *")],
+                  ["collection", translate("Coleção / fonte de dados *")],
+                  ["run", "Run"],
+                  [
+                    "depthLabel",
+                    translate("Profundidade disponível (extraída)"),
+                  ],
+                ] as const
+              ).map(([k, label]) => (
                 <label className="form-field" key={k}>
                   {label}
                   <input
                     disabled={stage === 3 || k === "depthLabel"}
-                    value={(form as any)[k]}
+                    value={form[k]}
                     onChange={(e) => update(k, e.target.value)}
                     placeholder={
                       k === "collection"
@@ -455,21 +659,26 @@ export function Publication() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {meta?.validation.map((v: any, i: number) => (
+                {meta?.validation.map((v, i) => (
                   <TableRow key={i}>
                     <TableCell>{v.lf + 1}</TableCell>
                     <TableCell>{v.frame}</TableCell>
                     <TableCell>
                       {
                         meta.logicalFiles[v.lf].frames.find(
-                          (f: any) => f.key === v.frame,
+                          (f) => f.key === v.frame,
                         )?.channels.length
                       }
                     </TableCell>
                     <TableCell>{v.samples ?? "—"}</TableCell>
                     <TableCell>
                       {v.depthRangeMeters
-                        ?.map((n: number) => n.toFixed(3))
+                        ?.map((n: number) =>
+                          number(n, {
+                            minimumFractionDigits: 3,
+                            maximumFractionDigits: 3,
+                          }),
+                        )
                         .join("–") || translate("Não disponível")}
                     </TableCell>
                     <TableCell>
@@ -479,11 +688,19 @@ export function Publication() {
                 ))}
               </TableBody>
             </Table>
-            <div className="hash" style={{ marginTop: 20, color: "#78909f" }}>
+            <div
+              className="hash"
+              style={{ marginTop: 20, color: "var(--muted-foreground)" }}
+            >
               SHA-256 · {meta?.hash}
             </div>
           </div>
           <div className="panel stack">
+            <p className="status-label">
+              {translate(
+                "Para salvar como rascunho, as confirmações e os campos obrigatórios são opcionais.",
+              )}
+            </p>
             <label className="check-row">
               <Checkbox
                 checked={confirmed}
@@ -503,12 +720,25 @@ export function Publication() {
               )}
             </label>
             <div className="row spaced">
+              {existingDraft && stage === 2 ? (
+                <a className="button" href="/account">
+                  {translate("Voltar")}
+                </a>
+              ) : (
+                <button
+                  className="button"
+                  disabled={!!busy || (stage === 2 && queue.length > 0)}
+                  onClick={() => setStage(stage === 3 ? 2 : 1)}
+                >
+                  {translate("Voltar")}
+                </button>
+              )}
               <button
                 className="button"
-                disabled={!!busy}
-                onClick={() => setStage(stage === 3 ? 2 : 1)}
+                disabled={!!busy || !meta}
+                onClick={() => void send(true)}
               >
-                {translate("Voltar")}
+                {translate("Salvar como rascunho")}
               </button>
               {stage === 2 ? (
                 <button
@@ -529,7 +759,7 @@ export function Publication() {
                 <button
                   className="button primary"
                   disabled={!!busy || !confirmed || !authorized}
-                  onClick={submit}
+                  onClick={() => void send(false)}
                 >
                   <Upload size={16} />
                   {translate("Enviar para aprovação")}

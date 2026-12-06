@@ -132,7 +132,7 @@ async function call(
     if (pair.slice(i + 1)) jar.set(pair.slice(0, i), pair.slice(i + 1));
     else jar.delete(pair.slice(0, i));
   }
-  return { status: response.status, data: await response.json(), response };
+  return { status: response.status, data: await response.json().catch(() => null), response };
 }
 try {
   const db = await mf.getD1Database("DB");
@@ -144,6 +144,13 @@ try {
     ))
       if (sql.trim()) await db.prepare(sql).run();
   assert.equal((await call("files")).status, 200);
+  for (const url of ["https://strata.test/login", "https://strata.test/api/files"]) {
+    const r = await mf.dispatchFetch(url);
+    assert.equal(r.headers.get("x-frame-options"), "DENY", url);
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff", url);
+    assert.equal(r.headers.get("referrer-policy"), "strict-origin-when-cross-origin", url);
+    await r.arrayBuffer();
+  }
   assert.equal((await call("analyses")).status, 401);
   assert.equal(
     (
@@ -345,6 +352,75 @@ try {
     ).status,
     403,
   );
+  // --- rascunhos de publicação, origem confiável, requestId e último administrador ---
+  {
+    const bytes = new Uint8Array(84);
+    bytes.set(new TextEncoder().encode("   1V1.00RECORD 8192Default Storage Set".padEnd(80, " ")));
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("");
+    const up = await call("uploads", "POST", { name: "rascunho.dlis", hash: digest, size: 84 }, "reader");
+    assert.equal(up.status, 200);
+    const cookie = [...jars.get("reader")].map(([k, v]) => k + "=" + v).join("; ");
+    const part = await (
+      await mf.dispatchFetch("https://strata.test/api/uploads/" + up.data.id + "/part?n=1", {
+        method: "PUT",
+        headers: { Origin: "https://strata.test", Cookie: cookie },
+        body: bytes,
+      })
+    ).json();
+    const draft = await call(
+      "uploads/" + up.data.id + "/complete",
+      "POST",
+      {
+        metadata: { version: "V1.00", logicalFiles: [{ frames: [{ channels: [{ name: "GR", kind: "GR" }] }] }] },
+        parts: [part],
+        draft: true,
+        well: "W-1",
+      },
+      "reader",
+    );
+    assert.equal(draft.status, 200, JSON.stringify(draft.data));
+    assert.equal(draft.data.status, "draft");
+    const id = up.data.id;
+    assert.equal((await call("files/" + id, "GET", undefined, "other")).status, 404);
+    assert.equal((await call("admin/files", "GET", undefined, "admin")).data.files.some((f) => f.id === id), false);
+    assert.equal((await call("files", "GET", undefined, "anonymous")).data.files.some((f) => f.id === id), false);
+    assert.equal((await call("files/" + id, "PATCH", { well: "W-2", company: "ACME" }, "other")).status, 403);
+    assert.equal((await call("files/" + id, "PATCH", { well: "W-2", company: "ACME" }, "reader")).status, 200);
+    assert.equal((await call("files/" + id, "GET", undefined, "reader")).data.file.well, "W-2");
+    assert.equal(
+      (await call("admin/files", "POST", { id, status: "validated", reviewed: true, note: "ok" }, "admin")).status,
+      200,
+    );
+    assert.equal((await call("files/" + id, "GET", undefined, "reader")).data.file.status, "draft", "admin não aprova rascunho");
+    assert.equal((await call("files/" + id + "/submit", "POST", {}, "reader")).status, 400);
+    assert.equal(
+      (await call("files/" + id + "/submit", "POST", { authorized: true, confirmed: true, collection: "TESTE" }, "reader")).data
+        .status,
+      "review",
+    );
+    assert.equal((await call("files/" + id, "PATCH", { well: "X" }, "reader")).status, 404);
+    // origem: lista confiável, "null" e host encaminhado não confiável
+    const evil = await call("history", "POST", { hash }, "reader", { Origin: "https://evil.test" });
+    assert.equal(evil.status, 403);
+    assert.match(String(evil.data.requestId), /^[a-f0-9-]{8}$/);
+    assert.equal((await call("history", "POST", { hash }, "reader", { Origin: "null" })).status, 403);
+    assert.equal(
+      (await call("history", "POST", { hash }, "reader", { Origin: "https://evil.test", "X-Forwarded-Host": "evil.test" })).status,
+      403,
+    );
+    // último administrador não pode ser rebaixado
+    assert.equal(
+      (await call("admin/users", "POST", { id: "supabase:reader", role: "admin" }, "admin")).status,
+      200,
+    );
+    assert.equal(
+      (await call("admin/users", "POST", { id: "supabase:reader", role: "publisher" }, "admin")).status,
+      200,
+    );
+    assert.ok(await db.prepare("SELECT id FROM audit_log WHERE action='user.role'").first(), "auditoria registrada");
+  }
   // Deletion uses synthetic data only; owners and admins can delete, others cannot.
   const storage = await mf.getR2Bucket("BUCKET");
   async function seedPublication(id, status = "validated") {
@@ -384,7 +460,7 @@ try {
   await storage.put("dlis/" + duplicateId, duplicateBytes);
   const completed = await call("uploads/" + duplicateId + "/complete", "POST", {
     authorized: true, confirmed: true, collection: "Test", company: "Test",
-    metadata: { version: "V1.00", logicalFiles: [] }, parts: [{ partNumber: 1, etag: "fixture" }],
+    metadata: { version: "V1.00", logicalFiles: [{frames:[{channels:[{name:"GR",kind:"GR"}]}]}] }, parts: [{ partNumber: 1, etag: "fixture" }],
   }, "reader");
   assert.equal(completed.status, 409);
   assert.ok(await storage.head("dlis/" + duplicateId));
@@ -424,6 +500,36 @@ try {
   });
   assert.equal(crossOrigin.status,403);
   console.log("PASS: native login without JS, existing short password, session cookies, safe redirects and CSRF");
+  assert.equal((await call("preferences","POST",{theme:"dark"})).status,401);
+  assert.equal((await call("preferences","POST",{locale:"invalid"},"reader")).status,400);
+  assert.equal((await call("preferences","POST",{theme:"light"},"reader",{Origin:"https://external.test"})).status,403);
+  assert.equal((await call("preferences","POST",{theme:"dark", locale:"es"},"reader")).status,204);
+  assert.equal((await call("preferences","POST",{locale:"en"},"reader")).status,204);
+  assert.equal((await call("preferences","POST",{theme:"light", locale:"pt-BR"},"other")).status,204);
+  for (const [actor,locale,theme] of [["reader","en","dark"],["other","pt-BR","light"]]) {
+    const cookie = [...jars.get(actor)].map(([k,v]) => k+"="+v).join("; ");
+    const html = await (await mf.dispatchFetch("https://strata.test/help",{headers:{Cookie:cookie+"; strata_locale=zh-CN; strata_theme=system"}})).text();
+    assert.match(html,new RegExp('<html[^>]*lang="'+locale+'"'));
+    assert.match(html,new RegExp('<html[^>]*data-theme="'+theme+'"'));
+  }
+  console.log("PASS Preferências por conta no SSR, atualização parcial e isolamento entre duas identidades.");
+  const draftId=randomUUID(), draftRoute="drafts/"+draftId, owner="supabase:reader";
+  const document={format:1,fileName:"synthetic.dlis",hash:"a".repeat(64),title:"Test",notes:"",choices:{},depths:{},extra:[],zoom:null,agc:false,profile:false,points:[],regions:[],calibration:{source:"",reference:"",goodMax:"",badMin:""},display:{accessible:false,cross:true,scales:{},zoom:null,marks:[]}};
+  const draftBody={owner,base:0,mutation:randomUUID(),published:false,document};
+  const share="shared-drafts/"+draftId+"?author="+encodeURIComponent(owner);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"reader")).status,200);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"reader")).status,200);
+  assert.equal((await call(draftRoute,"GET",undefined,"other")).status,404);
+  assert.equal((await call(draftRoute,"PUT",draftBody,"other")).status,403);
+  assert.equal((await call(draftRoute,"GET")).status,401);
+  assert.equal((await call(share)).status,404);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,mutation:randomUUID()},"reader")).status,409);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,base:1,published:true,mutation:randomUUID()},"reader")).status,200);
+  assert.equal((await call(share)).status,200);
+  assert.equal((await call(draftRoute,"PUT",{...draftBody,base:2,mutation:randomUUID()},"reader")).status,200);
+  assert.equal((await call(share)).status,404);
+  assert.equal((await call(draftRoute,"GET",undefined,"reader")).data.versions.length,3);
+  console.log("Draft owner isolation, idempotency, history, publishing and revocation passed.");
   await testDataModel({ call, db, storage });
   const oldAccess = jars.get("reader").get("strata_access");
   tokens.delete(oldAccess);
