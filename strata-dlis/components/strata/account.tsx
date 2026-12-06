@@ -232,6 +232,7 @@ export function Account() {
                               {
                                 (
                                   {
+                                    draft: translate("Rascunho"),
                                     pending: translate("Pendente"),
                                     review: translate("Revisão necessária"),
                                     validated: translate("Validado"),
@@ -242,12 +243,52 @@ export function Account() {
                             </span>
                             {f.review_note && <p>{f.review_note}</p>}
                           </div>
-                          <a
-                            className="button compact"
-                            href={"/viewer?file=" + f.id}
-                          >
-                            {translate("Visualizar")}
-                          </a>
+                          {f.status === "draft" ? (
+                            <div className="row">
+                              <a
+                                className="button compact primary"
+                                href={"/publish?draft=" + f.id}
+                              >
+                                {translate("Continuar edição")}
+                              </a>
+                              <button
+                                className="button compact"
+                                onClick={async () => {
+                                  if (
+                                    !window.confirm(
+                                      translate("Excluir o rascunho") +
+                                        ' "' +
+                                        f.original_name +
+                                        '"?',
+                                    )
+                                  )
+                                    return;
+                                  try {
+                                    await api("files/" + f.id, {
+                                      method: "DELETE",
+                                    });
+                                    setData((d: any) => ({
+                                      ...d,
+                                      files: d.files.filter(
+                                        (x: any) => x.id !== f.id,
+                                      ),
+                                    }));
+                                  } catch (e: any) {
+                                    setError(e.message);
+                                  }
+                                }}
+                              >
+                                {translate("Excluir rascunho")}
+                              </button>
+                            </div>
+                          ) : (
+                            <a
+                              className="button compact"
+                              href={"/viewer?file=" + f.id}
+                            >
+                              {translate("Visualizar")}
+                            </a>
+                          )}
                         </div>
                       ))
                     )}

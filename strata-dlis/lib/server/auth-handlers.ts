@@ -7,6 +7,7 @@ import {
   refreshSession,
 } from "./provider";
 import { sameOrigin, HttpError } from "./auth";
+import { rateLimit, clientIp } from "./security";
 export async function authHandler(request: Request, action: string) {
   try {
     if (action === "config" && request.method === "GET")
@@ -42,6 +43,10 @@ export async function authHandler(request: Request, action: string) {
         b.password.length > 200)
     )
       throw new HttpError("Use uma senha de 8 a 200 caracteres.");
+    if (["login", "register", "resend", "recover", "verify"].includes(action)) {
+      await rateLimit("auth:" + action + ":ip:" + clientIp(request), 30, 60);
+      await rateLimit("auth:" + action + ":" + email.toLowerCase(), 8, 60);
+    }
     if (action === "login") {
       await writeSession(
         await providerRequest("token?grant_type=password", {
@@ -117,7 +122,12 @@ export async function authHandler(request: Request, action: string) {
       { error: e instanceof HttpError ? e.message : "AUTH_FAILED" },
       {
         status: e instanceof HttpError ? e.status : 400,
-        headers: { "Cache-Control": "no-store" },
+        headers: {
+          "Cache-Control": "no-store",
+          ...(e instanceof HttpError && e.status === 429
+            ? { "Retry-After": "60" }
+            : {}),
+        },
       },
     );
   }

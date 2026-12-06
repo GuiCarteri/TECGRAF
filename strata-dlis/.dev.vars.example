@@ -4,3 +4,6 @@ SUPABASE_ANON_KEY=
 # Optional one-time administrator bootstrap: confirmed Supabase UUIDs, never email addresses.
 # Remove after assigning the initial administrator in D1.
 ADMIN_USER_IDS=
+# Optional: extra trusted origins (comma-separated, e.g. https://meu-codespace-5173.app.github.dev).
+# Needed only when the site is served behind a proxy whose public origin differs from the Worker URL.
+ALLOWED_ORIGINS=

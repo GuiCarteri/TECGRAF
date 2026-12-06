@@ -30,7 +30,7 @@ import {
   numericRange,
 } from "@/lib/dlis/core.js";
 import { Pick } from "./controls";
-export function Publication() {
+export function Publication({ draft: draftId }: { draft?: string }) {
   const { translate, message, locale } = useI18n();
   const [user, setUser] = useState<any>(null),
     [accountLoaded, setAccountLoaded] = useState(false),
@@ -43,6 +43,10 @@ export function Publication() {
     [confirmed, setConfirmed] = useState(false),
     [authorized, setAuthorized] = useState(false),
     [result, setResult] = useState<any>(null),
+    [accountError, setAccountError] = useState(""),
+    [existingDraft, setExistingDraft] = useState<any>(null),
+    [restorable, setRestorable] = useState<any>(null),
+    [copied, setCopied] = useState(false),
     [form, setForm] = useState({
       well: "",
       field: "",
@@ -56,16 +60,71 @@ export function Publication() {
   const parser = useRef<DlisClient | null>(null),
     input = useRef<HTMLInputElement>(null),
     stop = useRef(false);
-  useEffect(() => {
-    api("me")
+  function loadAccount() {
+    setAccountError("");
+    setAccountLoaded(false);
+    api("me", { signal: AbortSignal.timeout(10_000) })
       .then((d) => setUser(d.user))
-      .catch((e) => setError(e.message))
+      .catch((e) =>
+        setAccountError(
+          e?.name === "TimeoutError" ? "AUTH_UNAVAILABLE" : e.message,
+        ),
+      )
       .finally(() => setAccountLoaded(true));
+  }
+  useEffect(() => {
+    stop.current = false;
+    loadAccount();
     return () => {
       stop.current = true;
       parser.current?.destroy();
     };
   }, []);
+  // Continuar um rascunho salvo anteriormente (/publish?draft=<id>).
+  useEffect(() => {
+    if (!draftId || !user) return;
+    api("files/" + encodeURIComponent(draftId))
+      .then(({ file: f }) => {
+        if (f.status !== "draft" || !f.metadata) {
+          setError("Rascunho não encontrado.");
+          return;
+        }
+        setExistingDraft(f);
+        setFile(null);
+        setMeta({ ...f.metadata, validation: f.metadata.validation || [] });
+        setForm({
+          well: f.well || "",
+          field: f.field || "",
+          company: f.company || "",
+          collection: f.collection || "",
+          run: f.run || "",
+          location: f.location || "unknown",
+          visibility: f.visibility || "public",
+          depthLabel: f.depth_label || "",
+        });
+        setStage(2);
+      })
+      .catch((e) => setError(e.message));
+  }, [draftId, user]);
+  // Autossalvamento local dos campos do formulário (nunca do arquivo).
+  const draftKey = meta?.hash ? "strata:publish-draft:" + meta.hash : "";
+  useEffect(() => {
+    if (!draftKey || result || existingDraft) return;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (raw) setRestorable(JSON.parse(raw));
+    } catch {
+      /* armazenamento indisponível */
+    }
+  }, [draftKey]);
+  useEffect(() => {
+    if (!draftKey || result || restorable) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(form));
+    } catch {
+      /* armazenamento indisponível */
+    }
+  }, [form, draftKey, result, restorable]);
   const update = (k: string, v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
     setConfirmed(false);
@@ -88,16 +147,30 @@ export function Publication() {
     }
     setFile(f);
     setBusy("Lendo metadados e validando os frames…");
+    setProgress(0);
     parser.current?.destroy();
     parser.current = new DlisClient();
     try {
       const m = await parser.current.parse(f),
         ranges: number[][] = [];
       m.validation = [];
+      const totalFrames =
+        m.logicalFiles.reduce((n: number, lf: any) => n + lf.frames.length, 0) ||
+        1;
+      let doneFrames = 0;
       for (const lf of m.logicalFiles) {
         for (const frame of lf.frames) {
+          setProgress(Math.round((doneFrames++ / totalFrames) * 100));
           try {
-            const r = await parser.current.decode(lf.index, frame.key);
+            // Decodifica somente o canal de profundidade: evita carregar VDL/USIT na validação.
+            const depthChannels = frame.channels.filter(
+              (c: any) => c.kind === "DEPTH",
+            );
+            const r = await parser.current.decode(
+              lf.index,
+              frame.key,
+              depthChannels.length === 1 ? [depthChannels[0].name] : undefined,
+            );
             const ds = frame.channels.filter(
               (c: any) => detectChannel(c, r.strides[c.name]) === "DEPTH",
             );
@@ -158,13 +231,55 @@ export function Publication() {
     } catch (e: any) {
       setError(e.message);
     } finally {
+      parser.current?.destroy();
       setBusy("");
+      setProgress(0);
     }
   }
-  async function submit() {
-    if (!file || !meta || !confirmed || !authorized) return;
-    setBusy("Enviando arquivo…");
+  function slimMetadata(m: any) {
+    // Remove dados volumosos que o servidor não usa (limite de linha do D1 ≈ 2 MB).
+    const { validation, ...rest } = m;
+    return {
+      ...rest,
+      logicalFiles: m.logicalFiles.map((lf: any) => ({
+        ...lf,
+        parameters: (lf.parameters || []).map((p: any) => ({
+          ...p,
+          values: Array.isArray(p.values) ? p.values.slice(0, 8) : p.values,
+        })),
+      })),
+    };
+  }
+  async function send(draft: boolean) {
+    if (!meta || busy) return;
+    if (!draft && (!confirmed || !authorized)) return;
     setError("");
+    if (existingDraft) {
+      setBusy(draft ? "Salvando rascunho…" : "Enviando para aprovação…");
+      try {
+        await api("files/" + existingDraft.id, {
+          method: "PATCH",
+          body: JSON.stringify(form),
+        });
+        const r = draft
+          ? { id: existingDraft.id, status: "draft" }
+          : await post("files/" + existingDraft.id + "/submit", {
+              company: form.company,
+              collection: form.collection,
+              authorized,
+              confirmed,
+            });
+        setResult(r);
+        setStage(4);
+      } catch (e: any) {
+        setError(e.message);
+      } finally {
+        setBusy("");
+      }
+      return;
+    }
+    if (!file) return;
+    setBusy("Enviando arquivo…");
     setProgress(0);
     let uploadId = "";
     try {
@@ -190,22 +305,52 @@ export function Publication() {
       setBusy("Conferindo integridade e registrando publicação…");
       const r = await post("uploads/" + uploadId + "/complete", {
         ...form,
-        metadata: meta,
+        metadata: slimMetadata(meta),
         authorized,
         confirmed,
         parts,
+        draft,
       });
       setProgress(100);
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        /* ignorado */
+      }
       setResult(r);
       setStage(4);
     } catch (e: any) {
-      setError(e.message);
+      setError(
+        e.message + (e.requestId ? " (" + translate("Código do erro:") + " " + e.requestId + ")" : ""),
+      );
       if (uploadId)
         api("uploads/" + uploadId, { method: "DELETE" }).catch(() => {});
     } finally {
       setBusy("");
     }
   }
+  if (accountLoaded && (accountError || !user))
+    return (
+      <div className="standard-page">
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">{translate("CONTRIBUIR COM DADOS")}</div>
+            <h1>{translate("Publicar DLIS")}</h1>
+          </div>
+        </div>
+        <div className="panel prose" role="alert">
+          <AlertTriangle size={32} />
+          <p>{message(accountError || "Entre na sua conta para continuar.")}</p>
+          <button
+            className="button primary"
+            style={{ marginTop: 20 }}
+            onClick={loadAccount}
+          >
+            {translate("Tentar de novo")}
+          </button>
+        </div>
+      </div>
+    );
   if (accountLoaded && !mayPublish(user?.role))
     return (
       <div className="standard-page">
@@ -221,6 +366,28 @@ export function Publication() {
           <p>
             {translate(
               "Sua conta pode visualizar arquivos e salvar análises. Um administrador deve atribuir o papel de publicador para habilitar envios.",
+            )}
+          </p>
+          <p className="status-label">
+            {translate("Seu papel atual:")} <b>{user?.role}</b>
+          </p>
+          <p className="status-label" style={{ overflowWrap: "anywhere" }}>
+            {translate("Seu ID:")} <code>{user?.id}</code>
+          </p>
+          <button
+            className="button compact"
+            onClick={() => {
+              navigator.clipboard
+                ?.writeText(String(user?.id || ""))
+                .then(() => setCopied(true))
+                .catch(() => {});
+            }}
+          >
+            {copied ? translate("Copiado") : translate("Copiar ID")}
+          </button>
+          <p className="status-label">
+            {translate(
+              "Envie este ID ao administrador para receber o papel de publicador.",
             )}
           </p>
           <a className="button" href="/account" style={{ marginTop: 20 }}>
@@ -273,6 +440,28 @@ export function Publication() {
           {message(error)}
         </div>
       )}
+      {!accountLoaded && (
+        <div className="notice" role="status">
+          {translate("Verificando sua conta…")}
+        </div>
+      )}
+      {restorable && (
+        <div className="notice" role="status">
+          {translate("Há campos preenchidos anteriormente para este arquivo.")}{" "}
+          <button
+            className="button compact"
+            onClick={() => {
+              setForm((f) => ({ ...f, ...restorable, depthLabel: f.depthLabel }));
+              setRestorable(null);
+            }}
+          >
+            {translate("Restaurar o que você estava preenchendo")}
+          </button>{" "}
+          <button className="button compact" onClick={() => setRestorable(null)}>
+            {translate("Descartar")}
+          </button>
+        </div>
+      )}
       {busy && (
         <div className="notice" role="status">
           {message(busy)}
@@ -282,18 +471,36 @@ export function Publication() {
       {result ? (
         <div className="panel stack">
           <FileCheck2 size={40} color="#237a74" />
-          <h2>{translate("Arquivo recebido para revisão.")}</h2>
+          <h2>
+            {result.status === "draft"
+              ? translate("Rascunho salvo.")
+              : translate("Arquivo recebido para revisão.")}
+          </h2>
           <p>
-            {translate(
-              "Ele ainda não aparece na biblioteca pública. Um administrador conferirá os metadados e a autorização.",
-            )}
+            {result.status === "draft"
+              ? translate(
+                  "O rascunho fica só com você e não entra na fila de revisão. Continue quando quiser.",
+                )
+              : translate(
+                  "Ele ainda não aparece na biblioteca pública. Um administrador conferirá os metadados e a autorização.",
+                )}
           </p>
           <div className="row">
             <span className="badge warning">
-              {result.status === "review"
-                ? translate("Revisão necessária")
-                : translate("Pendente")}
+              {result.status === "draft"
+                ? translate("Rascunho")
+                : result.status === "review"
+                  ? translate("Revisão necessária")
+                  : translate("Pendente")}
             </span>
+            {result.status === "draft" && (
+              <a
+                className="button"
+                href={"/publish?draft=" + encodeURIComponent(result.id)}
+              >
+                {translate("Continuar edição")}
+              </a>
+            )}
             <a className="button primary" href={"/viewer?file=" + result.id}>
               {translate("Abrir arquivo")}
               <ArrowRight size={16} />
@@ -309,7 +516,8 @@ export function Publication() {
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            if (!busy) read(e.dataTransfer.files[0]);
+            if (busy) setError("Aguarde a leitura atual terminar.");
+            else read(e.dataTransfer.files[0]);
           }}
         >
           <Upload size={35} />
@@ -318,11 +526,14 @@ export function Publication() {
             {translate("RP66 V1 · até 512 MB · nenhuma publicação automática")}
           </p>
           <input
-            disabled={!!busy || !accountLoaded}
+            disabled={!!busy}
             ref={input}
             type="file"
-            accept=".dlis,.DLIS"
-            onChange={(e) => read(e.target.files?.[0])}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              read(f);
+            }}
           />
         </label>
       ) : (
@@ -335,10 +546,16 @@ export function Publication() {
                   : translate("Prévia da publicação")}
               </h2>
               <span className="file-kind">
-                {file && formatBytes(file.size, locale)}
+                {(file || existingDraft) &&
+                  formatBytes((file?.size ?? existingDraft.size) as number, locale)}
               </span>
+              {existingDraft && (
+                <span className="badge">{translate("Rascunho")}</span>
+              )}
             </div>
-            <p className="status-label">{file?.name}</p>
+            <p className="status-label">
+              {file?.name || existingDraft?.original_name}
+            </p>
             <div className="notice">
               <b>{translate("Empresa encontrada no arquivo:")}</b>{" "}
               {[...new Set(detected)].join(" / ") || translate("Não informada")}
@@ -480,10 +697,15 @@ export function Publication() {
               </TableBody>
             </Table>
             <div className="hash" style={{ marginTop: 20, color: "#78909f" }}>
-              SHA-256 · {meta?.hash}
+              SHA-256 · {meta?.hash || existingDraft?.hash}
             </div>
           </div>
           <div className="panel stack">
+            <p className="status-label">
+              {translate(
+                "Para salvar como rascunho, as confirmações e os campos obrigatórios são opcionais.",
+              )}
+            </p>
             <label className="check-row">
               <Checkbox
                 checked={confirmed}
@@ -506,9 +728,22 @@ export function Publication() {
               <button
                 className="button"
                 disabled={!!busy}
-                onClick={() => setStage(stage === 3 ? 2 : 1)}
+                onClick={() =>
+                  stage === 3
+                    ? setStage(2)
+                    : existingDraft
+                      ? window.location.assign("/account")
+                      : setStage(1)
+                }
               >
                 {translate("Voltar")}
+              </button>
+              <button
+                className="button"
+                disabled={!!busy || !meta}
+                onClick={() => send(true)}
+              >
+                {translate("Salvar como rascunho")}
               </button>
               {stage === 2 ? (
                 <button
@@ -529,7 +764,7 @@ export function Publication() {
                 <button
                   className="button primary"
                   disabled={!!busy || !confirmed || !authorized}
-                  onClick={submit}
+                  onClick={() => send(false)}
                 >
                   <Upload size={16} />
                   {translate("Enviar para aprovação")}

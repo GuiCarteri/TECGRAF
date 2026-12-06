@@ -1,6 +1,7 @@
 import { DLISFile } from "../lib/vendor/dlis-parser/index.js";
 import { validateHeader, extractMetadata, sha256 } from "../lib/dlis/core.js";
 let dlis: any = null;
+(self as any).postMessage({ ready: true });
 self.onmessage = async ({ data }) => {
   const { id, type, buffer, logicalFileIndex, frameKey, channels } = data;
   try {

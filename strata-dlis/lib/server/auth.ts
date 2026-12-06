@@ -30,11 +30,39 @@ export async function requireUser(roles?: string[]) {
     throw new HttpError("Sua conta não tem permissão para esta ação.", 403);
   return user;
 }
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+function trustedOrigins(request: Request) {
+  const url = new URL(request.url);
+  const trusted = new Set([url.origin]);
+  for (const o of String(env.ALLOWED_ORIGINS || "").split(",")) {
+    try {
+      if (o.trim()) trusted.add(new URL(o.trim()).origin);
+    } catch {
+      /* ignora entradas inválidas */
+    }
+  }
+  // Atrás de proxy de desenvolvimento (ex.: GitHub Codespaces) o host visto pelo
+  // Worker é local. Só nesse caso aceitamos o host encaminhado.
+  if (LOCAL_HOSTS.has(url.hostname)) {
+    const host = request.headers.get("x-forwarded-host")?.split(",")[0].trim();
+    const proto =
+      request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ||
+      "https";
+    if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host) && /^https?$/.test(proto))
+      trusted.add(proto + "://" + host);
+  }
+  return trusted;
+}
 export function sameOrigin(request: Request) {
+  const url = new URL(request.url);
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin)
-    throw new HttpError("Origem não autorizada.", 403);
   const site = request.headers.get("sec-fetch-site");
   if (site === "cross-site")
     throw new HttpError("Requisição externa não autorizada.", 403);
+  if (!origin) return;
+  if (origin === "null" || !trustedOrigins(request).has(origin)) {
+    // Em desenvolvimento local o navegador garante "same-origin" por Sec-Fetch-Site.
+    if (LOCAL_HOSTS.has(url.hostname) && site === "same-origin") return;
+    throw new HttpError("Origem não autorizada.", 403);
+  }
 }

@@ -322,6 +322,165 @@ try {
       .status,
     200,
   );
+  // --- rascunhos, origem confiável e requestId ---
+  {
+    const bytes = new Uint8Array(84);
+    bytes.set(
+      new TextEncoder().encode(
+        "   1V1.00RECORD 8192Default Storage Set".padEnd(80, " "),
+      ),
+    );
+    const digest = [
+      ...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    ]
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("");
+    const up = await call(
+      "uploads",
+      "POST",
+      { name: "rascunho.dlis", hash: digest, size: 84 },
+      "reader",
+    );
+    assert.equal(up.status, 200);
+    const cookie = [...jars.get("reader")].map(([k, v]) => k + "=" + v).join("; ");
+    const part = await (
+      await mf.dispatchFetch(
+        "https://strata.test/api/uploads/" + up.data.id + "/part?n=1",
+        {
+          method: "PUT",
+          headers: { Origin: "https://strata.test", Cookie: cookie },
+          body: bytes,
+        },
+      )
+    ).json();
+    const draft = await call(
+      "uploads/" + up.data.id + "/complete",
+      "POST",
+      {
+        metadata: { version: "V1.00", logicalFiles: [], warnings: [] },
+        parts: [part],
+        draft: true,
+        well: "W-1",
+      },
+      "reader",
+    );
+    assert.equal(draft.status, 200, JSON.stringify(draft.data));
+    assert.equal(draft.data.status, "draft");
+    const id = up.data.id;
+    // rascunho é invisível para os outros e para a fila do administrador
+    assert.equal((await call("files/" + id, "GET", undefined, "other")).status, 404);
+    assert.equal(
+      (await call("admin/files", "GET", undefined, "admin")).data.files.some(
+        (f) => f.id === id,
+      ),
+      false,
+    );
+    assert.equal(
+      (await call("files", "GET", undefined, "anonymous")).data.files.some(
+        (f) => f.id === id,
+      ),
+      false,
+    );
+    assert.equal(
+      (
+        await call(
+          "files/" + id,
+          "PATCH",
+          { well: "W-2", company: "ACME" },
+          "other",
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (await call("files/" + id, "PATCH", { well: "W-2", company: "ACME" }, "reader"))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await call("files/" + id, "GET", undefined, "reader")).data.file.well,
+      "W-2",
+    );
+    // administrador não pode aprovar rascunho
+    assert.equal(
+      (
+        await call(
+          "admin/files",
+          "POST",
+          { id, status: "validated", reviewed: true, note: "ok" },
+          "admin",
+        )
+      ).status,
+      404,
+    );
+    // envio exige confirmações, empresa e coleção
+    assert.equal(
+      (await call("files/" + id + "/submit", "POST", {}, "reader")).status,
+      400,
+    );
+    assert.equal(
+      (
+        await call(
+          "files/" + id + "/submit",
+          "POST",
+          { authorized: true, confirmed: true, collection: "TESTE" },
+          "reader",
+        )
+      ).data.status,
+      "review",
+    );
+    // depois de enviado deixa de ser rascunho
+    assert.equal(
+      (await call("files/" + id, "PATCH", { well: "X" }, "reader")).status,
+      404,
+    );
+    assert.equal(
+      (await call("files/" + id, "DELETE", undefined, "reader")).status,
+      404,
+    );
+    // origem não confiável é recusada; "null" também; requestId nos erros
+    const evil = await call("history", "POST", { hash }, "reader", {
+      Origin: "https://evil.test",
+    });
+    assert.equal(evil.status, 403);
+    assert.equal(
+      (await call("history", "POST", { hash }, "reader", { Origin: "null" }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await call("history", "POST", { hash }, "reader", {
+          Origin: "https://evil.test",
+          "X-Forwarded-Host": "evil.test",
+        })
+      ).status,
+      403,
+    );
+    assert.match(String(evil.data.requestId || "x"), /^[a-z0-9-]*$/);
+    // não-JSON é rejeitado
+    assert.equal(
+      (
+        await call("history", "POST", { hash }, "reader", {
+          "Content-Type": "text/plain",
+        })
+      ).status,
+      415,
+    );
+    // último administrador não pode ser rebaixado por outro admin inexistente
+    assert.equal(
+      (
+        await call(
+          "admin/users",
+          "POST",
+          { id: "supabase:reader", role: "user" },
+          "admin",
+        )
+      ).status,
+      200,
+    );
+    await call("admin/users", "POST", { id: "supabase:reader", role: "publisher" }, "admin");
+  }
   assert.equal(
     (
       await call(

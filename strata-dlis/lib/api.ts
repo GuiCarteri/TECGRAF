@@ -38,10 +38,14 @@ export async function api(path: string, init?: RequestInit) {
     },
   });
   const data = (await r.json().catch(() => ({}))) as Record<string, any>;
-  if (!r.ok)
-    throw new Error(
+  if (!r.ok) {
+    const e: Error & { requestId?: string; status?: number } = new Error(
       typeof data.error === "string" ? data.error : "UNKNOWN_ERROR",
     );
+    if (typeof data.requestId === "string") e.requestId = data.requestId;
+    e.status = r.status;
+    throw e;
+  }
   return data;
 }
 export const post = (path: string, data: unknown) =>
