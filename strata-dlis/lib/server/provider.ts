@@ -57,9 +57,12 @@ export async function providerRequest(
           ...(token ? { Authorization: "Bearer " + token } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
+        redirect: "manual",
         signal: AbortSignal.timeout(15000),
       },
     );
+    if (response.status >= 300 && response.status < 400)
+      throw new HttpError("AUTH_UNAVAILABLE", 503);
   } catch {
     throw new HttpError("AUTH_UNAVAILABLE", 503);
   }
@@ -94,11 +97,14 @@ export async function providerUser(): Promise<Identity | null> {
   try {
     const u = await providerRequest("user", undefined, token);
     if (!u.id || !u.email || !u.email_confirmed_at) return null;
+    const name = typeof u.user_metadata?.name === "string"
+      ? u.user_metadata.name.trim().slice(0, 100)
+      : "";
     return {
       userId: providerKind() + ":" + u.id,
       email: u.email,
-      displayName: u.user_metadata?.name || u.email,
-      fullName: u.user_metadata?.name || null,
+      displayName: name || u.email,
+      fullName: name || null,
     };
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) return null;

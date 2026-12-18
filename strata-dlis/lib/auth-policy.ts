@@ -10,6 +10,7 @@ export function safeNext(value: string): string {
     const u = new URL(value, "https://strata.invalid");
     if (
       u.origin !== "https://strata.invalid" ||
+      u.pathname.startsWith("//") ||
       /^\/(auth|api|login|register)(\/|$)/.test(u.pathname)
     )
       return "/account";

@@ -19,6 +19,30 @@ async function key(action: string, value: string) {
     n.toString(16).padStart(2, "0"),
   ).join("");
 }
+
+// A verified recovery session gets one password change within the same
+// expiry window as other auth attempts. Never store the bearer token.
+export async function allowPasswordReset(
+  token: string,
+  expiresAt = Math.floor(Date.now() / 1000) + windowSeconds,
+) {
+  await query(
+    "INSERT INTO auth_attempts(key,count,expires_at) VALUES(?,1,?)",
+    await key("verified-recovery", token),
+    expiresAt,
+  ).run();
+}
+
+export async function consumePasswordReset(token: string) {
+  const used = await query(
+    "DELETE FROM auth_attempts WHERE key=? AND expires_at>? RETURNING expires_at",
+    await key("verified-recovery", token),
+    Math.floor(Date.now() / 1000),
+  ).first<{ expires_at: number }>();
+  if (!used) throw new HttpError("AUTH_INVALID_CODE", 403);
+  return used.expires_at;
+}
+
 export async function limitAuth(
   request: Request,
   action: string,

@@ -66,7 +66,7 @@ export function sameOrigin(request: Request) {
   // Em desenvolvimento local o navegador garante "same-origin" pelo Sec-Fetch-Site (não forjável por scripts).
   const localSameOrigin = LOCAL_HOSTS.has(url.hostname) && site === "same-origin";
   const origin = request.headers.get("origin");
-  if (origin && !trusted.has(origin) && !localSameOrigin)
+  if (origin === "null" || (origin && !trusted.has(origin) && !localSameOrigin))
     throw new HttpError("Origem não autorizada.", 403);
   const referer = request.headers.get("referer");
   if (

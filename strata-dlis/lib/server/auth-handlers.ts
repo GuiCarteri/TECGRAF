@@ -11,7 +11,12 @@ import {
   refreshSession,
 } from "./provider";
 import { sameOrigin, HttpError } from "./auth";
-import { limitAuth, windowSeconds } from "./auth-limit";
+import {
+  allowPasswordReset,
+  consumePasswordReset,
+  limitAuth,
+  windowSeconds,
+} from "./auth-limit";
 export async function authHandler(request: Request, action: string) {
   const native =
     action === "login" &&
@@ -55,7 +60,7 @@ export async function authHandler(request: Request, action: string) {
     if (!b || typeof b !== "object" || Array.isArray(b))
       throw new HttpError("Dados inválidos.");
     next = safeNext(typeof b.next === "string" ? b.next : "/account");
-    const email = String(b.email || "").trim();
+    const email = typeof b.email === "string" ? b.email.trim() : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
       throw new HttpError("Informe um e-mail válido.");
     if (
@@ -89,7 +94,7 @@ export async function authHandler(request: Request, action: string) {
       const d = await providerRequest("signup", {
         email,
         password: b.password,
-        data: { name: String(b.name || "").slice(0, 100) },
+        data: { name: typeof b.name === "string" ? b.name.trim().slice(0, 100) : "" },
       });
       if (d.access_token) {
         await writeSession(d, secure);
@@ -121,6 +126,7 @@ export async function authHandler(request: Request, action: string) {
     if (action === "verify") {
       if (
         !["signup", "recovery"].includes(b.type) ||
+        typeof b.token !== "string" ||
         !/^\d{6,10}$/.test(b.token)
       )
         throw new HttpError("Código de confirmação inválido.");
@@ -129,6 +135,8 @@ export async function authHandler(request: Request, action: string) {
         token: b.token,
         type: b.type,
       });
+      if (b.type === "recovery" && d.access_token && d.user?.email_confirmed_at)
+        await allowPasswordReset(d.access_token);
       await writeSession(d, secure);
       return Response.json({ ok: true });
     }
@@ -139,7 +147,15 @@ export async function authHandler(request: Request, action: string) {
       const current = await providerRequest("user", undefined, token);
       if (current.email?.toLowerCase() !== email.toLowerCase())
         throw new HttpError("Conta diferente da recuperação.", 403);
-      await providerRequest("user", { password: b.password }, token, "PUT");
+      const deadline = await consumePasswordReset(token);
+      try {
+        await providerRequest("user", { password: b.password }, token, "PUT");
+      } catch (error) {
+        // A rejected password can be corrected without extending the code's lifetime.
+        if (error instanceof HttpError && error.message === "AUTH_PASSWORD_INVALID")
+          await allowPasswordReset(token, deadline);
+        throw error;
+      }
       return Response.json({ ok: true });
     }
     throw new HttpError("Ação não encontrada.", 404);

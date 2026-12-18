@@ -150,6 +150,8 @@ try {
   assert.equal(await library.locator(".app-shell").count(), 1);
   assert.equal((await guest.request.get(base + "/api/files")).status(), 200);
   assert.equal((await guest.request.get(base + "/api/my-files")).status(), 401);
+  await library.goto(base + "/admin");
+  await library.waitForURL(/\/login\?next=/);
   await page.goto(base + "/publish");
   await page.waitForURL(/\/login\?next=/);
   await page.goto(base + "/login?mode=register&next=%2Faccount");
@@ -164,7 +166,11 @@ try {
   const confirm = await mail();
   assert.ok(confirm);
   await page.locator('[autocomplete="one-time-code"]').fill(confirm);
-  await page.getByRole("button", { name: "Confirmar código" }).click();
+  const [verification] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/auth/verify") && r.method() === "POST"),
+    page.getByRole("button", { name: "Confirmar código" }).click(),
+  ]);
+  assert.deepEqual(Object.keys(verification.postDataJSON()).sort(), ["email", "token", "type"]);
   await page.waitForURL(/\/account/);
   const accountHtml = await (await ctx.request.get(base + "/account")).text();
   assert.match(accountHtml, /<h2>Horizonte<\/h2>/);
@@ -188,6 +194,10 @@ try {
   }
   console.log("PASS perfil no HTML autenticado e análises disponíveis com o histórico atrasado ou indisponível.");
   assert.equal((await me()).role, "user");
+  await page.goto(base + "/admin");
+  await page.waitForURL(/\/account/);
+  assert.equal((await ctx.request.get(base + "/api/admin/users")).status(), 403);
+  await library.goto(base + "/");
   assert.ok(
     db
       .prepare("SELECT password_hash FROM local_accounts")
@@ -228,6 +238,7 @@ try {
     401,
   );
   assert.equal((await api("auth/login", { email, password })).status(), 200);
+  assert.equal((await api("auth/change-password", { email, password: newPassword })).status(), 403);
   assert.equal(
     (
       await api("auth/verify", { email, token: confirm, type: "signup" })
@@ -255,6 +266,7 @@ try {
     ).status(),
     200,
   );
+  assert.equal((await api("auth/change-password", { email, password })).status(), 403);
   await api("auth/logout", {});
   assert.equal((await api("auth/login", { email, password })).status(), 401);
   assert.equal(

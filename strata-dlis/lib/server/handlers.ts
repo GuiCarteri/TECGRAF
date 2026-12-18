@@ -23,6 +23,11 @@ const str = (x: unknown, max = 400) =>
   typeof x === "string" ? x.trim().slice(0, max) : "";
 const hashOk = (h: unknown) =>
   typeof h === "string" && /^[a-f0-9]{64}$/.test(h);
+function fileVisibility(value: unknown) {
+  if (value === "public" || value === "unlisted" || value === "private")
+    return value;
+  throw new HttpError("Dados inválidos.");
+}
 const json = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
@@ -33,6 +38,7 @@ const json = (data: unknown, status = 200) =>
   });
 type FileJsonColumns = { types: string; metadata?: string };
 type StoredFile = FileJsonColumns & {
+  hash: string;
   status: string;
   object_key: string;
   original_name: string;
@@ -122,7 +128,7 @@ async function fileById(id: string, user: UserProfile) {
     "SELECT * FROM files WHERE id=?",
     id,
   ).first<StoredFile>();
-  if (!f || f.status === "deleting" || !mayRead(f, user))
+  if (!f || !mayRead(f, user))
     throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
   return f;
 }
@@ -191,7 +197,7 @@ export async function handle(request: Request, path: string[]) {
         throw new HttpError("Metadados de reindexação inválidos.");
       const m = parsed.data;
       const saved = await query(
-        "UPDATE files SET metadata=?,types=?,depth_label=? WHERE id=? AND hash=? AND status!='deleting'",
+        "UPDATE files SET metadata=?,types=?,depth_label=? WHERE id=? AND hash=? AND status NOT IN ('draft','deleting')",
         JSON.stringify(m),
         JSON.stringify(catalogTypes(m.logicalFiles)),
         catalogDepthLabel(m.validation),
@@ -224,18 +230,17 @@ export async function handle(request: Request, path: string[]) {
       }
       if (b.visibility !== undefined) {
         sets.push("visibility=?");
-        vals.push(
-          ["private", "unlisted"].includes(b.visibility)
-            ? b.visibility
-            : "public",
-        );
+        vals.push(fileVisibility(b.visibility));
       }
-      if (sets.length)
-        await query(
-          "UPDATE files SET " + sets.join(",") + " WHERE id=? AND status='draft'",
+      if (sets.length) {
+        const updated = await query(
+          "UPDATE files SET " + sets.join(",") + " WHERE id=? AND owner_id=? AND status='draft'",
           ...vals,
           id,
+          user.id,
         ).run();
+        if (!updated.meta.changes) throw new HttpError("Rascunho não encontrado.", 404);
+      }
       return json({ ok: true });
     }
     if (
@@ -265,7 +270,7 @@ export async function handle(request: Request, path: string[]) {
         !m.warnings?.length
           ? "pending"
           : "review";
-      await query(
+      const submitted = await query(
         "UPDATE files SET status=?,company=?,collection=?,authorization=1 WHERE id=? AND owner_id=? AND status='draft'",
         status,
         company,
@@ -273,19 +278,21 @@ export async function handle(request: Request, path: string[]) {
         id,
         user.id,
       ).run();
+      if (!submitted.meta.changes) throw new HttpError("Rascunho não encontrado.", 404);
       return json({ id, status });
     }
     if (route === "files" && id && !action && request.method === "DELETE") {
       const user = await requireUser();
-      const file = await query("SELECT * FROM files WHERE id=?", id).first<{
-        owner_id: string;
-        object_key: string;
-      }>();
-      if (!file || (file.owner_id !== user.id && user.role !== "admin"))
-        throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
       // D1 and R2 cannot share a transaction. Hide first and retain the key
       // until removal succeeds, so a failed request can safely be retried.
-      await query("UPDATE files SET status='deleting' WHERE id=?", id).run();
+      const file = await query(
+        "UPDATE files SET status='deleting' WHERE id=? AND (owner_id=? OR (?='admin' AND status!='draft' AND authorization=1)) RETURNING object_key",
+        id,
+        user.id,
+        user.role,
+      ).first<{ object_key: string }>();
+      if (!file)
+        throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
       await bucket().delete(file.object_key);
       await database().batch([
         query("UPDATE history SET file_id=NULL WHERE file_id=?", id),
@@ -297,6 +304,8 @@ export async function handle(request: Request, path: string[]) {
       const user = await requireUser(["publisher", "admin"]),
         b = await body(request);
       if (
+        typeof b.name !== "string" ||
+        b.name.length > 400 ||
         !/\.dlis$/i.test(b.name) ||
         !hashOk(b.hash) ||
         !Number.isInteger(b.size) ||
@@ -395,6 +404,7 @@ export async function handle(request: Request, path: string[]) {
         const b = await body(request);
         const parsed = uploadMetadata.safeParse(b.metadata);
         const draft = b.draft === true;
+        const visibility = fileVisibility(b.visibility === undefined ? "private" : b.visibility);
         if (JSON.stringify(b.metadata ?? null).length > 1_500_000)
           throw new HttpError(
             "Metadados do arquivo excedem o limite permitido.",
@@ -488,9 +498,7 @@ export async function handle(request: Request, path: string[]) {
                 : str(b.depthLabel),
               JSON.stringify(m),
               status,
-              ["private", "unlisted"].includes(b.visibility)
-                ? b.visibility
-                : "public",
+              visibility,
               draft ? 0 : 1,
               now(),
               id,
@@ -633,12 +641,15 @@ export async function handle(request: Request, path: string[]) {
       if (request.method === "POST") {
         const b = await body(request);
         if (!hashOk(b.hash)) throw new HttpError("Hash inválido.");
+        const fileId = str(b.fileId);
+        if (fileId && (await fileById(fileId, user)).hash !== b.hash)
+          throw new HttpError("Dados inválidos.");
         await query(
           "INSERT INTO history (id,owner_id,hash,file_id,file_name,accessed_at) VALUES (?,?,?,?,?,?) ON CONFLICT(owner_id,hash) DO UPDATE SET accessed_at=excluded.accessed_at,file_id=excluded.file_id",
           uuid(),
           user.id,
           b.hash,
-          str(b.fileId) || null,
+          fileId || null,
           str(b.fileName),
           now(),
         ).run();
@@ -649,16 +660,30 @@ export async function handle(request: Request, path: string[]) {
       const u = await requireUser();
       if (request.method === "POST") {
         const b = await body(request);
-        if (!hashOk(b.hash) || !["csv", "xlsx", "json"].includes(b.format))
+        const count = b.count === undefined ? 0 : b.count;
+        if (
+          !hashOk(b.hash) ||
+          !["csv", "xlsx", "json"].includes(b.format) ||
+          !Number.isSafeInteger(count) ||
+          count < 0
+        )
           throw new HttpError("Exportação inválida.");
+        const analysisId = str(b.analysisId);
+        if (analysisId && !(await query(
+          "SELECT id FROM analyses WHERE id=? AND owner_id=? AND hash=?",
+          analysisId,
+          u.id,
+          b.hash,
+        ).first()))
+          throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
         await query(
           "INSERT INTO exports_log (id,owner_id,analysis_id,hash,format,count,created_at) VALUES (?,?,?,?,?,?,?)",
           uuid(),
           u.id,
-          str(b.analysisId),
+          analysisId || null,
           b.hash,
           b.format,
-          Number(b.count) || 0,
+          count,
           now(),
         ).run();
         return json({ ok: true });
@@ -693,21 +718,22 @@ export async function handle(request: Request, path: string[]) {
         if (request.method !== "POST")
           throw new HttpError("Método não permitido.", 405);
         const b = await body(request);
-        if (!["user", "publisher", "admin"].includes(b.role) || b.id === u.id)
+        if (!str(b.id) || !["user", "publisher", "admin"].includes(b.role) || b.id === u.id)
           throw new HttpError("Papel inválido ou alteração da própria conta.");
         const target = await query(
           "SELECT role FROM users WHERE id=?",
           b.id,
         ).first<{ role: string }>();
         if (!target) throw new HttpError("Usuário não encontrado.", 404);
-        if (target.role === "admin" && b.role !== "admin") {
-          const admins = await query(
-            "SELECT COUNT(*) AS n FROM users WHERE role='admin'",
-          ).first<{ n: number }>();
-          if ((admins?.n ?? 0) <= 1)
-            throw new HttpError("Não é possível rebaixar o último administrador.");
-        }
-        await query("UPDATE users SET role=? WHERE id=?", b.role, b.id).run();
+        // Recheck both roles in the write, including simultaneous demotions.
+        const updated = await query(
+          "UPDATE users SET role=? WHERE id=? AND role=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND role='admin')",
+          b.role,
+          b.id,
+          target.role,
+          u.id,
+        ).run();
+        if (!updated.meta.changes) throw new HttpError("Sem permissão.", 403);
         await audit(u.id, "user.role", b.id, { from: target.role, to: b.role }, requestId);
         return json({ ok: true });
       }
@@ -719,14 +745,14 @@ export async function handle(request: Request, path: string[]) {
         if (request.method !== "POST")
           throw new HttpError("Método não permitido.", 405);
         const b = await body(request);
-        if (!["validated", "review", "pending", "archived"].includes(b.status))
+        if (!str(b.id) || !["validated", "review", "pending", "archived"].includes(b.status))
           throw new HttpError("Status inválido.");
-        if (b.status === "validated" && (!b.reviewed || !str(b.note)))
+        if (b.status === "validated" && (b.reviewed !== true || !str(b.note)))
           throw new HttpError(
             "Abra o arquivo, revise os dados e registre uma justificativa.",
           );
-        await query(
-          "UPDATE files SET status=?,collection=COALESCE(?,collection),review_note=?,reviewer_id=?,published_at=? WHERE id=? AND status NOT IN ('deleting','draft')",
+        const reviewed = await query(
+          "UPDATE files SET status=?,collection=COALESCE(?,collection),review_note=?,reviewer_id=?,published_at=? WHERE id=? AND status NOT IN ('deleting','draft') AND authorization=1",
           b.status,
           str(b.collection) || null,
           str(b.note, 2000),
@@ -734,6 +760,8 @@ export async function handle(request: Request, path: string[]) {
           b.status === "validated" ? now() : null,
           b.id,
         ).run();
+        if (!reviewed.meta.changes)
+          throw new HttpError("Arquivo não encontrado ou sem permissão.", 404);
         await audit(u.id, "file.review", b.id, { status: b.status }, requestId);
         return json({ ok: true });
       }

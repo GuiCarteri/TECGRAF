@@ -84,6 +84,20 @@ test("autorizações protegem publicações, pendências e arquivos privados", (
     false,
   );
 });
+test("rascunhos são exclusivos do autor e visibilidade desconhecida não libera leitura", () => {
+  const owner = { id: "owner", role: "publisher" };
+  const admin = { id: "moderator", role: "admin" };
+  const reader = { id: "reader", role: "user" };
+  const file = { status: "draft", visibility: "public", owner_id: owner.id };
+  assert.equal(mayRead(file, owner), true);
+  for (const actor of [null, reader, admin]) assert.equal(mayRead(file, actor), false);
+  for (const actor of [owner, reader, admin])
+    assert.equal(mayRead({ ...file, status: "deleting" }, actor), false);
+  assert.equal(mayRead({ ...file, status: "pending" }, admin), true);
+  for (const visibility of [null, undefined, "", "unknown", "private"])
+    assert.equal(mayRead({ ...file, status: "validated", visibility }, reader), false);
+  assert.equal(mayRead({ ...file, status: "validated", visibility: "unlisted" }, reader), true);
+});
 test("CSV mantém números, aspas e vírgulas e neutraliza fórmulas textuais", () => {
   assert.equal(csvCell(-2000), '"-2000"');
   assert.equal(csvCell("=1+1"), '"\'=1+1"');

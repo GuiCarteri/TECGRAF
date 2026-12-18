@@ -69,10 +69,11 @@ export function companyMatches(detected, confirmed) {
 }
 export const mayPublish = (role) => ["publisher", "admin"].includes(role);
 export const mayRead = (f, u) =>
-  !!u &&
-  ((f.status === "validated" && f.visibility !== "private") ||
-    f.owner_id === u.id ||
-    u.role === "admin");
+  !!u?.id &&
+  f.status !== "deleting" &&
+  (f.owner_id === u.id ||
+    (f.status !== "draft" && u.role === "admin") ||
+    (f.status === "validated" && ["public", "unlisted"].includes(f.visibility)));
 export function csvCell(value) {
   const v =
     typeof value === "number"

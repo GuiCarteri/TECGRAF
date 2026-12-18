@@ -39,6 +39,8 @@ async function provider(request) {
   if (action === "user") {
     const user = tokens.get(token);
     if (!user) return Response.json({ code: "bad_jwt" }, { status: 401 });
+    if (request.method === "PUT" && body.password === "weak-password")
+      return Response.json({ code: "weak_password" }, { status: 422 });
     if (request.method === "PUT")
       assert.equal(body.password, "new-password-123");
     return Response.json(user);
@@ -48,6 +50,8 @@ async function provider(request) {
     return Response.json({});
   }
   if (action === "token") {
+    if (body.email === "redirect@example.test")
+      return Response.redirect("https://provider.test/unexpected", 307);
     if (url.searchParams.get("grant_type") === "refresh_token") {
       const user = refreshTokens.get(body.refresh_token);
       if (!user)
@@ -64,6 +68,8 @@ async function provider(request) {
     return Response.json(session(user));
   }
   if (action === "signup") {
+    assert.deepEqual(Object.keys(body.data), ["name"]);
+    assert.equal(body.role, undefined);
     users.set(body.email, {
       id: randomUUID(),
       email: body.email,
@@ -144,6 +150,7 @@ try {
     ))
       if (sql.trim()) await db.prepare(sql).run();
   assert.equal((await call("files")).status, 200);
+  assert.deepEqual((await call("auth/config")).data, { configured: true, provider: "supabase" });
   for (const url of ["https://strata.test/login", "https://strata.test/api/files"]) {
     const r = await mf.dispatchFetch(url);
     assert.equal(r.headers.get("x-frame-options"), "DENY", url);
@@ -152,6 +159,12 @@ try {
     await r.arrayBuffer();
   }
   assert.equal((await call("analyses")).status, 401);
+  const beforeRedirect = providerCalls;
+  const redirect = await call("auth/login", "POST", { email: "redirect@example.test", password: "test-password-123" });
+  assert.equal(redirect.status, 503);
+  assert.equal(providerCalls, beforeRedirect + 1);
+  for (const path of ["admin/users", "admin/files"])
+    assert.equal((await call(path)).status, 401);
   assert.equal(
     (
       await call("analyses", "GET", undefined, "anonymous", {
@@ -320,6 +333,12 @@ try {
     "reader",
   );
   assert.equal(upload.status, 200);
+  for (const count of [-1, 1.5, "1"]) {
+    assert.equal((await call("exports", "POST", { hash, format: "csv", count }, "reader")).status, 400);
+  }
+  assert.equal((await call("exports", "POST", {
+    hash, format: "csv", count: 1, analysisId: saved.data.id,
+  }, "other")).status, 404);
   const invalidHeader = await mf.dispatchFetch("https://strata.test/api/uploads/" + upload.data.id + "/part?n=1", {
     method: "PUT", headers: { Origin: "https://strata.test", Cookie: [...jars.get("reader")].map(([k,v]) => k + "=" + v).join("; ") }, body: new Uint8Array(84),
   });
@@ -383,6 +402,26 @@ try {
     assert.equal(draft.status, 200, JSON.stringify(draft.data));
     assert.equal(draft.data.status, "draft");
     const id = up.data.id;
+    const draftPath = "files/" + id;
+    for (const actor of ["other", "admin"]) {
+      for (const suffix of ["", "/model", "/content"])
+        assert.equal((await call(draftPath + suffix, "GET", undefined, actor)).status, 404);
+      assert.equal((await call(draftPath, "DELETE", undefined, actor)).status, 404);
+      assert.equal((await call("history", "POST", { hash: digest, fileId: id }, actor)).status, 404);
+    }
+    const reindex = await call(draftPath + "/reindex", "POST", {
+      metadata: { version: "V1.00", hash: digest, logicalFiles: [], validation: [{ lf: 0, frame: "F", ok: true }] },
+    }, "admin");
+    assert.equal(reindex.status, 409);
+    const local = await call("analyses", "POST", { hash: digest, name: "Local", points: [] }, "admin");
+    const localView = (await call("interpretations/" + local.data.id, "GET", undefined, "admin")).data.interpretations[0];
+    assert.equal(localView.file_id, null);
+    assert.equal(localView.well_id, null);
+    await call("analyses/" + local.data.id, "DELETE", undefined, "admin");
+    const bytesRead = await call(draftPath + "/content", "GET", undefined, "reader");
+    assert.equal(bytesRead.status, 200);
+    assert.equal((await call(draftPath, "PATCH", { visibility: "invalid" }, "reader")).status, 400);
+    assert.equal((await call(draftPath, "GET", undefined, "reader")).data.file.visibility, "private");
     assert.equal((await call("files/" + id, "GET", undefined, "other")).status, 404);
     assert.equal((await call("admin/files", "GET", undefined, "admin")).data.files.some((f) => f.id === id), false);
     assert.equal((await call("files", "GET", undefined, "anonymous")).data.files.some((f) => f.id === id), false);
@@ -391,8 +430,9 @@ try {
     assert.equal((await call("files/" + id, "GET", undefined, "reader")).data.file.well, "W-2");
     assert.equal(
       (await call("admin/files", "POST", { id, status: "validated", reviewed: true, note: "ok" }, "admin")).status,
-      200,
+      404,
     );
+    assert.equal(await db.prepare("SELECT id FROM audit_log WHERE action='file.review' AND target=?").bind(id).first(), null);
     assert.equal((await call("files/" + id, "GET", undefined, "reader")).data.file.status, "draft", "admin não aprova rascunho");
     assert.equal((await call("files/" + id + "/submit", "POST", {}, "reader")).status, 400);
     assert.equal(
@@ -401,6 +441,13 @@ try {
       "review",
     );
     assert.equal((await call("files/" + id, "PATCH", { well: "X" }, "reader")).status, 404);
+    const approval = { id, status: "validated", reviewed: true, note: "Revisado" };
+    assert.equal((await call("admin/files", "POST", { ...approval, reviewed: "false" }, "admin")).status, 400);
+    assert.equal((await call("admin/files", "POST", approval, "reader")).status, 403);
+    assert.equal((await call("admin/files", "POST", approval, "admin")).status, 200);
+    assert.equal((await call(draftPath + "/content", "GET", undefined, "other")).status, 404);
+    assert.ok(await db.prepare("SELECT id FROM audit_log WHERE action='file.review' AND target=?").bind(id).first());
+    console.log("PASS: author-only draft, private publication, review and audit.");
     // origem: lista confiável, "null" e host encaminhado não confiável
     const evil = await call("history", "POST", { hash }, "reader", { Origin: "https://evil.test" });
     assert.equal(evil.status, 403);
@@ -429,7 +476,10 @@ try {
       .bind(id, id.padEnd(64, "0"), "supabase:reader", "reader", "fixture.dlis", 15, "dlis/" + id, "Tests", "{}", status, "public", 1, "2026-01-01").run();
   }
   await seedPublication("delete-owner");
-  await call("history", "POST", { hash, fileName: "fixture.dlis", fileId: "delete-owner" }, "reader");
+  await db.prepare("UPDATE files SET hash=? WHERE id='delete-owner'").bind(hash).run();
+  assert.equal((await call("history", "POST", { hash: "b".repeat(64), fileId: "delete-owner" }, "reader")).status, 400);
+  assert.equal((await call("history", "POST", { hash, fileName: "fixture.dlis", fileId: "delete-owner" }, "reader")).status, 200);
+  assert.equal((await call("history", "GET", undefined, "reader")).data.history[0].file_id, "delete-owner");
   assert.equal((await call("files/delete-owner", "DELETE")).status, 401);
   assert.equal((await call("files/delete-owner", "DELETE", undefined, "other")).status, 404);
   assert.equal((await call("files/delete-owner", "DELETE", undefined, "reader", { Origin: "https://evil.test" })).status, 403);
@@ -560,7 +610,9 @@ try {
         {
           email: "new@example.test",
           password: "test-password-123",
-          name: "New",
+          name: "<em>New</em>",
+          role: "admin",
+          data: { role: "admin" },
         },
         "new",
       )
@@ -594,6 +646,18 @@ try {
     ).status,
     200,
   );
+  assert.equal((await call("me", "GET", undefined, "new")).data.user.role, "user");
+  const profile = await mf.dispatchFetch("https://strata.test/account", {
+    headers: { Cookie: [...jars.get("new")].map(([k,v]) => k+"="+v).join("; ") },
+  });
+  const profileHtml = await profile.text();
+  assert.equal(profile.status, 200);
+  assert.ok(profileHtml.includes("&lt;em&gt;New&lt;/em&gt;"));
+  assert.ok(!profileHtml.includes("<em>New</em>"));
+  for (const value of ["test-only-key", ...jars.get("new").values()])
+    assert.ok(!profileHtml.includes(value), "SSR must not contain credentials");
+  const reset = { email: "new@example.test", password: "new-password-123" };
+  assert.equal((await call("auth/change-password", "POST", reset, "new")).status, 403);
   assert.equal(
     (await call("auth/recover", "POST", { email: "new@example.test" }, "new"))
       .status,
@@ -621,22 +685,29 @@ try {
     ).status,
     403,
   );
-  assert.equal(
-    (
-      await call(
-        "auth/change-password",
-        "POST",
-        { email: "new@example.test", password: "new-password-123" },
-        "new",
-      )
-    ).status,
-    200,
-  );
+  assert.equal((await call("auth/change-password", "POST", { ...reset, password: "weak-password" }, "new")).status, 422);
+  assert.equal((await call("auth/change-password", "POST", reset, "new")).status, 200);
+  assert.equal((await call("auth/change-password", "POST", reset, "new")).status, 403);
+  const verifyRecovery = { email: reset.email, type: "recovery", token: "123456" };
+  assert.equal((await call("auth/verify", "POST", verifyRecovery, "new")).status, 200);
+  await db.prepare("UPDATE auth_attempts SET expires_at=0").run();
+  assert.equal((await call("auth/change-password", "POST", reset, "new")).status, 403);
+  console.log("PASS: role assigned by server, recovery proof required, one use and expiry.");
   assert.equal(
     (await call("auth/logout", "POST", undefined, "new")).status,
     200,
   );
   assert.equal((await call("analyses", "GET", undefined, "new")).status, 401);
+  // Seed the limiter at capacity in the isolated D1, without sending a series of codes.
+  const limited = "limited@example.test";
+  const limiterKey = createHash("sha256").update("verify|email:" + limited).digest("hex");
+  await db.prepare("INSERT INTO auth_attempts(key,count,expires_at) VALUES(?,8,?)")
+    .bind(limiterKey, Math.floor(Date.now() / 1000) + 600).run();
+  const callsBeforeLimit = providerCalls;
+  const limitedResponse = await call("auth/verify", "POST", { ...verifyRecovery, email: limited });
+  assert.equal(limitedResponse.status, 429);
+  assert.ok(Number(limitedResponse.response.headers.get("Retry-After")) > 0);
+  assert.equal(providerCalls, callsBeforeLimit);
   console.log(
     "PASS: login, confirmation, resend, recovery, reset, refresh, expiry, logout, cookie flags, header spoofing rejection, CSRF, roles, D1 account isolation, R2 upload boundaries. Provider mocked only in test runner (" +
       providerCalls +

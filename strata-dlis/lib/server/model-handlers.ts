@@ -57,8 +57,7 @@ async function readableFile(id: string, user: User) {
     "SELECT id,hash,owner_id,status,visibility,metadata,original_name,well FROM files WHERE id=?",
     id,
   ).first<FileRow>();
-  if (!file || file.status === "deleting" || !mayRead(file, user))
-    throw missing();
+  if (!file || !mayRead(file, user)) throw missing();
   return file;
 }
 async function linkFor(fileId: string) {
@@ -172,7 +171,8 @@ export async function modelHandler(
     const rows = await query(
       `SELECT a.*,f.id AS file_id,fw.well_id FROM analyses a
       LEFT JOIN files f ON f.hash=a.hash AND f.status!='deleting'
-        AND (f.owner_id=? OR ?='admin' OR (f.status='validated' AND f.visibility!='private'))
+        AND (f.owner_id=? OR (?='admin' AND f.status!='draft')
+          OR (f.status='validated' AND f.visibility IN ('public','unlisted')))
       LEFT JOIN file_wells fw ON fw.file_id=f.id
       WHERE a.owner_id=? ${id ? "AND a.id=?" : ""} ORDER BY a.updated_at DESC LIMIT 200`,
       ...[user.id, user.role, user.id, ...(id ? [id] : [])],

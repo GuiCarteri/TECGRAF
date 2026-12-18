@@ -67,10 +67,12 @@ export function EmailForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
-          password,
-          name,
-          token,
-          type: verifyType,
+          password: ["login", "register", "change-password"].includes(mode)
+            ? password
+            : undefined,
+          name: mode === "register" ? name : undefined,
+          token: mode === "verify" ? token : undefined,
+          type: mode === "verify" ? verifyType : undefined,
         }),
       });
       const d = (await r.json()) as AuthResult;
@@ -84,17 +86,28 @@ export function EmailForm({
         setMode("verify");
         setMessage(d.message || "");
       } else if (mode === "register" && d.verify) {
+        setPassword("");
         setVerifyType("signup");
         setMode("verify");
         setMessage(d.message || "");
       } else if (mode === "verify" && verifyType === "recovery") {
         setMode("change-password");
         setMessage("Código confirmado. Defina sua nova senha.");
+        setToken("");
         setPassword("");
       } else {
         window.location.assign(safeNext(next));
       }
     } catch (e: unknown) {
+      if (
+        mode === "change-password" &&
+        e instanceof Error &&
+        e.message === "AUTH_INVALID_CODE"
+      ) {
+        setPassword("");
+        setMessage("");
+        setMode("recover");
+      }
       setError(
         e instanceof TypeError
           ? "NETWORK_ERROR"

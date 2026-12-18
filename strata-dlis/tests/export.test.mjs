@@ -7,6 +7,8 @@ test("safe destination rejects foreign hosts, control chars and authentication l
   for (const path of [
     "https://evil.test",
     "//evil.test",
+    "/viewer/..//outside.test",
+    "/account/%2e%2e//outside.test",
     "/\\evil.test",
     "/login",
     "/auth/refresh",
